@@ -1,0 +1,85 @@
+/* Every selector starts with uxsp-. The frame follows --uxs-* tokens when present; the mock-ups have own colours
+   because they imitate pages outside of the admin. */
+.uxsp-root,
+.uxsp-preview {
+	--uxsp-bg: #ffffff;
+	--uxsp-soft-bg: #f1f3f6;
+	--uxsp-text: #1c1f24;
+	--uxsp-soft: #535a66;
+	--uxsp-link: #1b3fae;
+	--uxsp-path: #3f4651;
+	--uxsp-border: #d8dce3;
+	--uxsp-star: #a85b00;
+	--uxsp-accent: #c2410c;
+	font-family: Arial, Helvetica, sans-serif;
+	color: var(--uxsp-text);
+}
+.uxsp-root.uxsp-dark,
+.uxsp-preview.uxsp-dark {
+	--uxsp-bg: #1b1d21;
+	--uxsp-soft-bg: #2a2d33;
+	--uxsp-text: #e8eaee;
+	--uxsp-soft: #b3b9c4;
+	--uxsp-link: #9ab8ff;
+	--uxsp-path: #c6cbd4;
+	--uxsp-border: #3d424b;
+	--uxsp-star: #f5b544;
+	--uxsp-accent: #ff8a65;
+}
+.uxsp-root { color: var(--uxs-text, #1c1f24); }
+.uxsp-toolbar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-bottom: 12px; }
+.uxsp-tabs, .uxsp-theme { display: flex; flex-wrap: wrap; gap: 4px; }
+.uxsp-tab {
+	padding: 6px 10px;
+	border: 1px solid var(--uxs-border, #d8dce3);
+	border-radius: var(--uxs-radius-s, 6px);
+	background: var(--uxs-surface, #fff);
+	color: var(--uxs-text, #1c1f24);
+	cursor: pointer;
+}
+.uxsp-tab[aria-selected="true"], .uxsp-tab[aria-pressed="true"] { border-color: var(--uxs-text, #1c1f24); font-weight: 700; text-decoration: underline; }
+.uxsp-tab:focus-visible { outline: 2px solid var(--uxs-accent, #ff5b2e); outline-offset: 2px; }
+.uxsp-preview { margin: 0; }
+.uxsp-caption { margin-bottom: 6px; font-size: 12px; color: var(--uxs-text-soft, #596170); }
+.uxsp-canvas { max-width: 100%; overflow: auto; padding: 16px; border: 1px solid var(--uxsp-border); border-radius: var(--uxs-radius, 10px); background: var(--uxsp-bg); color: var(--uxsp-text); }
+.uxsp-line { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
+.uxsp-empty { font-style: italic; opacity: 0.75; }
+.uxsp-result { max-width: 600px; }
+.uxsp-net-google-mobile .uxsp-result { max-width: 340px; }
+.uxsp-site { display: flex; gap: 10px; align-items: center; margin-bottom: 4px; min-width: 0; }
+.uxsp-favicon { flex: none; width: 26px; height: 26px; border-radius: 50%; }
+.uxsp-site > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.uxsp-sitename { font-size: 14px; }
+.uxsp-path { font-size: 12px; color: var(--uxsp-path); overflow-wrap: anywhere; }
+.uxsp-result .uxsp-title { color: var(--uxsp-link); }
+.uxsp-snippet { color: var(--uxsp-soft); }
+.uxsp-date { display: block; font-size: 12px; }
+.uxsp-facts { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 13px; color: var(--uxsp-soft); }
+.uxsp-fact { display: inline-flex; gap: 4px; align-items: center; }
+.uxsp-stars { position: relative; display: inline-block; line-height: 1; letter-spacing: 1px; white-space: nowrap; color: var(--uxsp-border); }
+.uxsp-stars-on { position: absolute; top: 0; left: 0; overflow: hidden; color: var(--uxsp-star); }
+.uxsp-faq, .uxsp-events { margin: 8px 0 0; padding: 0; list-style: none; font-size: 14px; }
+.uxsp-faq li, .uxsp-events li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--uxsp-border); margin: 0; }
+.uxsp-chevron { flex: none; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.uxsp-image { position: relative; overflow: hidden; background: var(--uxsp-soft-bg); }
+.uxsp-image img { display: block; max-width: none; }
+.uxsp-placeholder { background: var(--uxsp-soft-bg); }
+.uxsp-shape { position: absolute; inset: 30% 35%; border: 2px solid var(--uxsp-soft); border-radius: 6px; }
+.uxsp-shape::after { content: ""; position: absolute; left: 15%; right: 15%; bottom: 12%; height: 45%; background: var(--uxsp-soft); clip-path: polygon(0 100%, 35% 20%, 55% 60%, 75% 0, 100% 100%); }
+.uxsp-card { border: 1px solid var(--uxsp-border); border-radius: 10px; overflow: hidden; max-width: 500px; }
+.uxsp-card-text { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; min-width: 0; }
+.uxsp-domain { font-size: 12px; color: var(--uxsp-soft); }
+.uxsp-card .uxsp-description { color: var(--uxsp-soft); }
+.uxsp-net-messenger .uxsp-card { max-width: 300px; border-radius: 18px; }
+.uxsp-net-messenger .uxsp-card-text { background: var(--uxsp-soft-bg); }
+.uxsp-card-side { display: flex; align-items: stretch; }
+.uxsp-card-side > .uxsp-image { flex: none; width: 110px; align-self: center; }
+.uxsp-net-whatsapp .uxsp-card { max-width: 380px; background: var(--uxsp-soft-bg); }
+.uxsp-card-overlay { position: relative; border-radius: 16px; }
+.uxsp-card-overlay .uxsp-card-text { padding: 6px 12px; }
+.uxsp-card-quote { border-width: 0 0 0 4px; border-radius: 4px; }
+.uxsp-card-quote > .uxsp-image { margin: 0 12px 10px; max-width: 400px; border-radius: 8px; }
+.uxsp-net-discord .uxsp-card { background: var(--uxsp-soft-bg); border-color: var(--uxsp-accent); }
+.uxsp-net-discord .uxsp-title { color: var(--uxsp-link); }
+.uxsp-warnings { margin: 8px 0 0; padding: 8px 12px; list-style: none; border: 1px dashed var(--uxs-warning, #d97706); border-radius: var(--uxs-radius-s, 6px); font-size: 13px; }
+.uxsp-note { font-size: 12px; color: var(--uxs-text-soft, #596170); }

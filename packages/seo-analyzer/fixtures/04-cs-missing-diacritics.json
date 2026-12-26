@@ -1,0 +1,22 @@
+{
+	"description": "Keyword typed without diacritics",
+	"input": {
+		"type": "post",
+		"locale": "cs_CZ",
+		"title": "Levné ubytování na Šumavě",
+		"description": "Nabízíme levné ubytování na Šumavě.",
+		"url": "/levne-ubytovani-sumava/",
+		"content": "<p>Hledáte levné ubytování na Šumavě? Poradíme s levným ubytováním.</p>",
+		"keywords": [
+			"levne ubytovani sumava"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"keyword_in_title": "good",
+		"keyword_in_description": "good",
+		"keyword_in_url": "good",
+		"keyword_in_content": "good",
+		"title_keyword_start": "good"
+	}
+}

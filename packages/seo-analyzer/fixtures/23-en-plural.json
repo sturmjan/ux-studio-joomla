@@ -1,0 +1,24 @@
+{
+	"description": "English plurals",
+	"input": {
+		"type": "post",
+		"locale": "en_US",
+		"title": "10 best mountain cabins to book",
+		"description": "Our mountain cabin picks.",
+		"url": "/mountain-cabins/",
+		"content": "<h2>Why a mountain cabin</h2><p>Mountain cabins are quiet.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p>",
+		"keywords": [
+			"mountain cabin"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"keyword_in_title": "good",
+		"keyword_in_url": "good",
+		"keyword_in_subheadings": "good",
+		"keyword_in_content": "good",
+		"title_number": "good",
+		"title_power_word": "good",
+		"title_sentiment": "good"
+	}
+}

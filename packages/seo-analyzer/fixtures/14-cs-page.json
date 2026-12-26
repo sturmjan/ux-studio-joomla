@@ -1,0 +1,22 @@
+{
+	"description": "A page runs no sentiment or number tests",
+	"input": {
+		"type": "page",
+		"locale": "cs_CZ",
+		"title": "Kontakt na penzion",
+		"description": "Kontakt na náš penzion.",
+		"url": "/kontakt/",
+		"content": "<p>Kontakt: <a href=\"/rezervace/\">rezervace</a>.</p><img src=\"m.png\" alt=\"mapa\">",
+		"keywords": [
+			"kontakt"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"keyword_in_title": "good",
+		"content_length": "bad",
+		"media": "ok",
+		"keyword_in_image_alt": "bad",
+		"internal_links": "good"
+	}
+}

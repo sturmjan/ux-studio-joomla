@@ -1,0 +1,20 @@
+{
+	"description": "All external links nofollow or sponsored",
+	"input": {
+		"type": "post",
+		"locale": "cs_CZ",
+		"title": "Partneři",
+		"description": "",
+		"url": "/partneri/",
+		"content": "<p><a href=\"https://a.example.org/\" rel=\"nofollow\">A</a> <a href=\"//b.example.org\" rel=\"noopener sponsored\">B</a> <a href=\"mailto:x@example.com\">mail</a></p>",
+		"keywords": [
+			"partneři"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"external_links": "good",
+		"external_dofollow": "bad",
+		"internal_links": "bad"
+	}
+}

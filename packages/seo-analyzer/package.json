@@ -1,0 +1,10 @@
+{
+	"name": "@ux1/seo-analyzer",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"description": "SEO content analysis and rule-based title/description suggestions (cs, sk, en). No DOM, no dependencies.",
+	"main": "src/index.ts",
+	"types": "src/index.ts",
+	"sideEffects": false
+}

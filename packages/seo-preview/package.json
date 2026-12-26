@@ -1,0 +1,17 @@
+{
+	"name": "@ux1/seo-preview",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"description": "Live previews of search results and social link cards as React components.",
+	"main": "src/index.ts",
+	"types": "src/index.ts",
+	"exports": {
+		".": "./src/index.ts",
+		"./styles.css": "./src/styles.css"
+	},
+	"sideEffects": ["*.css"],
+	"peerDependencies": {
+		"react": ">=18"
+	}
+}

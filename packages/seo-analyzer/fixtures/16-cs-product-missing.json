@@ -1,0 +1,25 @@
+{
+	"description": "Product without schema and reviews",
+	"input": {
+		"type": "product",
+		"locale": "cs_CZ",
+		"title": "Poukaz",
+		"description": "",
+		"url": "/poukaz/",
+		"content": "",
+		"keywords": [
+			"poukaz"
+		],
+		"siteUrl": "https://example.com",
+		"product": {
+			"hasSchema": false,
+			"reviewsEnabled": false
+		}
+	},
+	"expect": {
+		"product_schema": "bad",
+		"reviews_enabled": "bad",
+		"media": "bad",
+		"keyword_in_image_alt": "na"
+	}
+}

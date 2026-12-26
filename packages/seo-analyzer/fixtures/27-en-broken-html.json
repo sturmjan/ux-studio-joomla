@@ -1,0 +1,20 @@
+{
+	"description": "Unclosed tags and stray characters",
+	"input": {
+		"type": "post",
+		"locale": "en",
+		"title": "Maths",
+		"description": "",
+		"url": "/maths/",
+		"content": "<p>2 < 3 & maths <b>rocks</p><a href=\"/x\">x<p>more <img alt=\"maths\" src=\"",
+		"keywords": [
+			"maths"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"keyword_in_content": "good",
+		"keyword_in_image_alt": "good",
+		"internal_links": "good"
+	}
+}

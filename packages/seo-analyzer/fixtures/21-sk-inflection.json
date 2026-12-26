@@ -1,0 +1,25 @@
+{
+	"description": "Slovak post",
+	"input": {
+		"type": "post",
+		"locale": "sk_SK",
+		"title": "Chaty v Tatrách: 10 najlepších tipov",
+		"description": "Vyberte si chatu v Tatrách na dovolenku.",
+		"url": "/chaty-v-tatrach/",
+		"content": "<h2>Ktoré chaty v Tatrách sú obľúbené</h2><p>O chatách v Tatrách píšeme radi.</p><p>Okolitá krajina ponúka veľa možností na prechádzky a oddych v každom ročnom období.</p><p>Okolitá krajina ponúka veľa možností na prechádzky a oddych v každom ročnom období.</p><p>Okolitá krajina ponúka veľa možností na prechádzky a oddych v každom ročnom období.</p><p>Okolitá krajina ponúka veľa možností na prechádzky a oddych v každom ročnom období.</p><p>Okolitá krajina ponúka veľa možností na prechádzky a oddych v každom ročnom období.</p><p>Okolitá krajina ponúka veľa možností na prechádzky a oddych v každom ročnom období.</p><p>Okolitá krajina ponúka veľa možností na prechádzky a oddych v každom ročnom období.</p><p>Okolitá krajina ponúka veľa možností na prechádzky a oddych v každom ročnom období.</p><p>Okolitá krajina ponúka veľa možností na prechádzky a oddych v každom ročnom období.</p><p>Okolitá krajina ponúka veľa možností na prechádzky a oddych v každom ročnom období.</p>",
+		"keywords": [
+			"chata v Tatrách"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"keyword_in_title": "good",
+		"keyword_in_description": "good",
+		"keyword_in_url": "good",
+		"keyword_in_subheadings": "good",
+		"keyword_in_content": "good",
+		"title_power_word": "good",
+		"title_sentiment": "good",
+		"title_number": "good"
+	}
+}

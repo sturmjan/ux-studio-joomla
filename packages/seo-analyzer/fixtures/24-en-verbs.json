@@ -1,0 +1,21 @@
+{
+	"description": "English -ing forms",
+	"input": {
+		"type": "post",
+		"locale": "en",
+		"title": "Hiking and running trails",
+		"description": "",
+		"url": "/hike/",
+		"content": "<p>We hiked all day.</p>",
+		"keywords": [
+			"hike"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"keyword_in_title": "good",
+		"keyword_in_content": "good",
+		"title_power_word": "bad",
+		"title_sentiment": "bad"
+	}
+}

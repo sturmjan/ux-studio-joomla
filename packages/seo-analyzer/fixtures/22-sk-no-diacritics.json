@@ -1,0 +1,21 @@
+{
+	"description": "Slovak keyword without diacritics",
+	"input": {
+		"type": "post",
+		"locale": "sk",
+		"title": "Lacné ubytovanie pri jazere",
+		"description": "Ubytovanie pri jazere.",
+		"url": "/ubytovanie-pri-jazere/",
+		"content": "<p>Ponúkame lacné ubytovanie.</p>",
+		"keywords": [
+			"lacne ubytovanie"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"keyword_in_title": "good",
+		"keyword_in_content": "good",
+		"title_keyword_start": "good",
+		"keyword_in_url": "ok"
+	}
+}

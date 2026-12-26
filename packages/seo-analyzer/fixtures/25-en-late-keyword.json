@@ -1,0 +1,21 @@
+{
+	"description": "Keyword late in the content and at the end of the title",
+	"input": {
+		"type": "post",
+		"locale": "en",
+		"title": "Where to stay this winter near a ski lift",
+		"description": "",
+		"url": "/winter/",
+		"content": "<p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>The surrounding countryside offers many chances to walk and relax in every season.</p><p>Next to the ski lift.</p>",
+		"keywords": [
+			"ski lift"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"keyword_in_first_content": "bad",
+		"keyword_in_content": "good",
+		"title_keyword_start": "ok",
+		"keyword_in_url": "bad"
+	}
+}

@@ -1,0 +1,22 @@
+{
+	"description": "Several keywords, one missing",
+	"input": {
+		"type": "post",
+		"locale": "cs_CZ",
+		"title": "Wellness hotel v Beskydech",
+		"description": "",
+		"url": "/wellness-hotel/",
+		"content": "<p>Wellness hotel nabízí masáž zad.</p>",
+		"keywords": [
+			"wellness hotel",
+			"masáže",
+			"bazén"
+		],
+		"siteUrl": "https://example.com",
+		"keywordUsedElsewhere": true
+	},
+	"expect": {
+		"secondary_keywords": "ok",
+		"keyword_unique": "bad"
+	}
+}
