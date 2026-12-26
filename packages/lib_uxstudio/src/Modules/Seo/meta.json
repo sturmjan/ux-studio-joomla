@@ -1,0 +1,9 @@
+{
+	"id": "seo",
+	"name": "SEO",
+	"description": "Titles, descriptions, robots and canonical address, social previews and sharing images, XML sitemaps, IndexNow, robots.txt, structured data and a bulk editor. Output is off until you switch it on.",
+	"group": "marketing",
+	"icon": "search",
+	"settings": true,
+	"requires": []
+}
