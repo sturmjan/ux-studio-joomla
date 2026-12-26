@@ -1,0 +1,13 @@
+#uxsseo-panel { width: 100%; margin-top: 1.5rem; }
+.uxse details { margin: 0.5rem 0; }
+.uxse summary { cursor: pointer; font-weight: 600; }
+.uxse-muted { color: var(--body-color, inherit); opacity: 0.7; }
+.uxse-over { color: var(--danger, #a51f18); }
+.uxse-list, .uxse-tests { list-style: none; padding: 0; margin: 0.5rem 0; }
+.uxse-list li { display: flex; gap: 0.5rem; align-items: flex-start; margin-bottom: 0.4rem; }
+.uxse-tests li { margin-bottom: 0.25rem; }
+.uxse-score { font-size: 0.9rem; padding: 0.15rem 0.5rem; border-radius: 1rem; border: 2px solid currentColor; }
+.uxse-dot { display: inline-block; width: 0.65rem; height: 0.65rem; border-radius: 50%; background: currentColor; margin-right: 0.35rem; }
+.uxse-good { color: var(--success, #2f7d32); }
+.uxse-ok { color: var(--warning, #8a6100); }
+.uxse-bad { color: var(--danger, #a51f18); }

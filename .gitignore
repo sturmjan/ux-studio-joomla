@@ -7,3 +7,4 @@ dist/
 packages/pkg_uxstudio.xml
 packages/com_uxstudio/media/*
 !packages/com_uxstudio/media/.gitkeep
+packages/lib_uxstudio/media/modules/seo/editor.*
