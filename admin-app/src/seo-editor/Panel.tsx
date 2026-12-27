@@ -30,9 +30,14 @@ interface Editor {
 	getValue: () => string;
 }
 
-interface JoomlaEditors {
-	editors?: { instances?: Record< string, Editor > };
+interface EditorApi {
+	JoomlaEditor: { get: ( id: string ) => Editor | false | null | undefined };
 }
+
+/** Joomla publishes its editor registry only as a module of the page's import map. */
+let editorApi: EditorApi | null = null;
+const EDITOR_API = 'editor-api';
+void ( import( /* @vite-ignore */ EDITOR_API ) as Promise< EditorApi > ).then( ( m ) => ( editorApi = m ) ).catch( () => undefined );
 
 /** Form control ids per object type: Joomla's own fields. */
 const FIELDS = {
@@ -52,9 +57,9 @@ function content( id: string ): string {
 	if ( ! id ) {
 		return '';
 	}
-	const joomla = ( window as unknown as { Joomla?: JoomlaEditors } ).Joomla;
 	try {
-		return joomla?.editors?.instances?.[ id ]?.getValue() ?? value( id );
+		const editor = editorApi?.JoomlaEditor.get( id );
+		return editor ? editor.getValue() : value( id );
 	} catch {
 		return value( id );
 	}
