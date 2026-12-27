@@ -108,6 +108,7 @@ final class Api
                 continue;
             }
             $resolver = new Resolver($config, $p);
+            $canEdit  = Access::canEdit($user, $db, $type, $p->id);
             $rows[]   = [
                 'id'                  => $p->id,
                 'name'                => $p->title,
@@ -117,10 +118,11 @@ final class Api
                 'resolvedDescription' => $resolver->description(),
                 'noindex'             => !$resolver->robots()['index'],
                 'keywords'            => implode(', ', $p->meta['keywords'] ?? []),
-                'content'             => mb_substr(Variables::plain($p->content), 0, 4000),
+                // Only who may edit the item gets its text.
+                'content'             => $canEdit ? mb_substr(Variables::plain($p->content), 0, 4000) : '',
                 'url'                 => $resolver->permalink(),
                 'public'              => $p->public,
-                'canEdit'             => Access::canEdit($user, $db, $type, $p->id),
+                'canEdit'             => $canEdit,
                 'refresh'             => $this->refresher()->status($type, $p->id) ?: null,
             ];
         }
@@ -222,7 +224,7 @@ final class Api
                 // A cache that cannot be cleaned expires by itself.
             }
         }
-        if ($config->on('output_enabled') && $config->on('refresh_enabled', true)) {
+        if ($config->queueWanted()) {
             $this->enqueue($type, $id, 'save');
         }
     }
@@ -267,8 +269,12 @@ final class Api
     /** Queues every public article or category; pages never tracked before only get their image and are recorded. */
     public function refreshAll(ApiRequest $r): array
     {
-        $type = self::type($r->input('type', 'article'));
-        $db   = $this->ctx->db();
+        $type      = self::type($r->input('type', 'article'));
+        $component = $type === 'menu' ? 'com_menus' : 'com_content';
+        if (!$r->user()->authorise('core.manage', $component) || !$r->user()->authorise('core.edit', $component)) {
+            throw new ApiException('You may not edit these items.', 403, 'forbidden');
+        }
+        $db = $this->ctx->db();
         [$table, $column] = $type === 'article' ? ['#__content', 'state'] : [$type === 'category' ? '#__categories' : '#__menu', 'published'];
         $after = max(0, $r->int('after'));
         $q     = $db->createQuery()->select($db->quoteName('id'))->from($db->quoteName($table))

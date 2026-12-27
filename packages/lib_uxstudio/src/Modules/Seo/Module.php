@@ -164,10 +164,10 @@ final class Module extends BaseModule
             $db      = $this->ctx()->db();
             $sitemap = new Sitemap($config, $db);
             $name    = $event->getName();
-            $queue   = $config->on('output_enabled') && $config->on('refresh_enabled', true);
+            $queue   = $config->queueWanted();
 
             if ($name === 'onContentChangeState') {
-                $ids = array_map('intval', (array) ($event->getArgument('pks') ?? $event->getArgument(1) ?? []));
+                $ids = array_map('intval', (array) ($event->getArgument('subject') ?? $event->getArgument('pks') ?? []));
                 $sitemap->invalidate();
                 foreach ($queue ? \array_slice($ids, 0, 50) : [] as $id) {
                     $this->enqueue($type, $id, (new Refresh($config, $db, $this->ctx()->store()))->status($type, $id));
@@ -182,6 +182,10 @@ final class Module extends BaseModule
             $id = (int) $item->id;
             // A category decides whether its articles are public.
             $type === 'category' ? $sitemap->invalidate() : $sitemap->invalidate($type, $id);
+            if ($type === 'article' && $config->on('noindex_empty_categories', true)) {
+                // The article may have filled or emptied a category.
+                $sitemap->invalidateType('category');
+            }
 
             if ($name === 'onContentAfterDelete') {
                 $refresh = new Refresh($config, $db, $this->ctx()->store());

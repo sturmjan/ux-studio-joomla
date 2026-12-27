@@ -101,9 +101,10 @@ final class Head
                 $page->nativeRobots = $page->nativeRobots ?: Clean::nativeRobots($params->get('robots', ''));
             }
         } elseif ($matches) {
-            $meta = (new MetaStore($this->db))->get('menu', $menuId);
+            [$meta, $image] = (new MetaStore($this->db))->row('menu', $menuId);
             $page = $loader->fromMenu($menuId, (string) $active->title, $active->getParams(), $meta, $home);
-            $page->language = (string) $active->language;
+            $page->language   = (string) $active->language;
+            $page->imageCache = $image;
         } else {
             $page = new Page();
         }

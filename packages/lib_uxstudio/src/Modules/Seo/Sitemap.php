@@ -56,7 +56,7 @@ final class Sitemap
             return null;
         }
         // The host is part of the key: cached addresses must never come from another host name.
-        $key  = substr(sha1(Uri::root() . '|' . $this->perPage() . '|' . json_encode([$this->config->get('sitemap_images'), $this->config->get('sitemap_exclude_categories'), $this->config->get('sitemap_exclude_ids'), Factory::getApplication()->get('sef_rewrite'), Factory::getApplication()->get('sef')])), 0, 16);
+        $key  = substr(sha1(Uri::root() . '|' . $this->perPage() . '|' . json_encode([$this->config->get('sitemap_images'), $this->config->get('sitemap_exclude_categories'), $this->config->get('sitemap_exclude_ids'), $this->config->get('noindex_empty_categories'), Factory::getApplication()->get('sef_rewrite'), Factory::getApplication()->get('sef')])), 0, 16);
         $dir  = self::dir() . '/' . $key;
         $file = $dir . '/' . $name;
         if (is_file($file) && filemtime($file) > time() - self::TTL) {
@@ -86,6 +86,14 @@ final class Sitemap
                     @unlink($file);
                 }
             }
+        }
+    }
+
+    /** Drops all files of one object type. */
+    public function invalidateType(string $type): void
+    {
+        foreach (array_merge(glob(self::dir() . '/*/' . $type . '-sitemap*.xml') ?: [], glob(self::dir() . '/*/sitemap_index.xml') ?: []) as $file) {
+            @unlink($file);
         }
     }
 
@@ -153,6 +161,11 @@ final class Sitemap
                 ->bind(':up', $now)->bind(':down', $now);
         } elseif ($type === 'category') {
             $q->where($db->quoteName('a.extension') . " = 'com_content'")->where($db->quoteName('a.published') . ' = 1');
+            if ($this->config->on('noindex_empty_categories', true)) {
+                // Same rule as the head: a category with neither an article nor a subcategory is noindex.
+                $q->where('(' . $db->quoteName('a.rgt') . ' - ' . $db->quoteName('a.lft') . ' > 1 OR EXISTS (SELECT 1 FROM ' . $db->quoteName('#__content', 'x')
+                    . ' WHERE ' . $db->quoteName('x.catid') . ' = ' . $db->quoteName('a.id') . ' AND ' . $db->quoteName('x.state') . ' = 1))');
+            }
         } else {
             $q->where($db->quoteName('a.client_id') . ' = 0')->where($db->quoteName('a.published') . ' = 1')->where($db->quoteName('a.type') . " = 'component'")
                 // Articles and categories have their own files; account, search and similar pages are not for search engines.

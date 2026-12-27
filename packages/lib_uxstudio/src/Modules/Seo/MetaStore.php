@@ -36,6 +36,22 @@ final class MetaStore
         return self::decode($this->column('data', $type, $id));
     }
 
+    /**
+     * Data and cached sharing image with one query.
+     *
+     * @return array{0:array<string,mixed>,1:array<string,mixed>}
+     */
+    public function row(string $type, int $id): array
+    {
+        $db = $this->db;
+        $q  = $db->createQuery()->select($db->quoteName(['data', 'image_cache']))->from($db->quoteName(self::TABLE))
+            ->where($db->quoteName('object_type') . ' = :t')->where($db->quoteName('object_id') . ' = :i')
+            ->bind(':t', $type)->bind(':i', $id, ParameterType::INTEGER);
+        $row = $db->setQuery($q)->loadRow() ?: [null, null];
+
+        return [self::decode($row[0]), self::decode($row[1])];
+    }
+
     private function column(string $column, string $type, int $id): mixed
     {
         $db = $this->db;

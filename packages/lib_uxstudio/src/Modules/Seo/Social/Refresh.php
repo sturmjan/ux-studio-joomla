@@ -151,7 +151,7 @@ final class Refresh
         if ($url !== '' && !($reason === 'bulk' && !$known)) {
             if ($changed) {
                 $this->purgePageCache();
-                $facebook = $this->facebook($url);
+                $facebook = $reason === 'manual' || $this->config->on('refresh_enabled', true) ? $this->facebook($url) : null;
                 if ($facebook !== null) {
                     $state['facebook'] = $facebook;
                 }
