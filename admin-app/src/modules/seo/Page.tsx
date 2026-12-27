@@ -86,11 +86,11 @@ function RobotsTab(): JSX.Element {
 	return (
 		<>
 			<p className="uxs-muted">{ t( 'Only the marked block at the end of robots.txt is changed, the rest of the file stays as it is.' ) }</p>
-			<textarea rows={ 8 } style={ { width: '100%', fontFamily: 'monospace' } } value={ rules } aria-label="robots.txt" onChange={ ( e ) => setDraft( e.target.value ) } />
-			<p>
-				<button type="button" className="uxs-btn uxs-btn--small" onClick={ () => setDraft( `${ rules.trim() }\nSitemap: ${ robots.data.sitemap }`.trim() ) }>
+			<textarea className="uxs-input" rows={ 8 } style={ { width: '100%', fontFamily: 'monospace' } } value={ rules } aria-label="robots.txt" onChange={ ( e ) => setDraft( e.target.value ) } />
+			<div className="uxs-form__actions">
+				<button type="button" className="uxs-btn" onClick={ () => setDraft( `${ rules.trim() }\nSitemap: ${ robots.data.sitemap }`.trim() ) }>
 					{ t( 'Add the sitemap line' ) }
-				</button>{ ' ' }
+				</button>
 				<button
 					type="button"
 					className="uxs-btn uxs-btn--primary"
@@ -99,7 +99,7 @@ function RobotsTab(): JSX.Element {
 				>
 					{ t( 'Save' ) }
 				</button>
-			</p>
+			</div>
 			<h3>{ t( 'Current file' ) }</h3>
 			<pre style={ { whiteSpace: 'pre-wrap' } }>{ robots.data.content }</pre>
 		</>

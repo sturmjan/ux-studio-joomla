@@ -31,7 +31,6 @@
 	"SEO title": "SEO titulek",
 	"Description": "Popis",
 	"Focus keywords": "Klíčová slova",
-	"Title": "Titulek",
 	"Suggest": "Navrhnout",
 	"Refresh preview": "Obnovit náhled",
 	"Queued: {n}": "Zařazeno do fronty: {n}",
@@ -44,5 +43,8 @@
 	"Prepare sharing images": "Připravit obrázky pro sdílení",
 	"Item": "Položka",
 	"Title and description": "Titulek a popis",
-	"Nothing found.": "Nic nenalezeno."
+	"Nothing found.": "Nic nenalezeno.",
+	"Suggested titles": "Navržené titulky",
+	"Suggested descriptions": "Navržené popisy",
+	"SEO output is off, so Joomla shows variables such as %sep% literally. Write the text without variables or switch the output on.": "SEO výstup je vypnutý, proto Joomla zobrazí proměnné jako %sep% doslova. Napište text bez proměnných, nebo zapněte výstup."
 }
