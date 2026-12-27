@@ -28,6 +28,12 @@ final class Config
         return filter_var($this->values[$key] ?? $default, FILTER_VALIDATE_BOOLEAN);
     }
 
+    /** Is there any background work for a changed object: network refresh, IndexNow or a sharing image. */
+    public function queueWanted(): bool
+    {
+        return $this->on('output_enabled') && ($this->on('refresh_enabled', true) || $this->on('indexnow_enabled') || $this->get('og_template', 'off') !== 'off');
+    }
+
     public function separator(): string
     {
         return (string) ($this->values['separator'] ?? '-') ?: '-';
