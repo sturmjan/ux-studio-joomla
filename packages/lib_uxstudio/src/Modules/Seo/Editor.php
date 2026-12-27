@@ -3,7 +3,6 @@
 namespace Ux1\UxStudio\Modules\Seo;
 
 use Joomla\CMS\Form\Form;
-use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Event\Event;
 use Ux1\UxStudio\Core\ModuleContext;
@@ -185,7 +184,7 @@ final class Editor
             'image'       => $image['url'] ?? '',
             'title'       => $page->title,
             'description' => $page->nativeDescription,
-            'messages'    => Text::getLanguage()->getTag() === 'cs-CZ' ? 'cs' : 'en',
+            'messages'    => $app->getLanguage()->getTag() === 'cs-CZ' ? 'cs' : 'en',
         ]);
         $this->ctx->useStyle('editor.css');
         $this->ctx->useScript('editor.js', ['defer' => true], ['core']);
