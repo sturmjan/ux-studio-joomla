@@ -82,7 +82,7 @@ function Row( { type, item, status, reload }: { type: ObjectType; item: Item; st
 				{ item.refresh?.facebook && <div className="uxs-muted">Facebook: { item.refresh.facebook.ok ? 'OK' : item.refresh.facebook.message }</div> }
 				{ item.refresh?.indexnow && <div className="uxs-muted">IndexNow: { item.refresh.indexnow.message }</div> }
 			</td>
-			<td style={ { width: '55%' } }>
+			<td style={ { width: '100%' } }>
 				<input style={ { width: '100%' } } value={ title } placeholder={ item.resolvedTitle } aria-label={ t( 'SEO title' ) } disabled={ ! item.canEdit } onChange={ ( e ) => setTitle( e.target.value ) } />
 				<Width text={ shownTitle } size={ TITLE_FONT_SIZE } max={ TITLE_MAX_WIDTH } />
 				<textarea style={ { width: '100%' } } rows={ 2 } value={ description } placeholder={ item.resolvedDescription } aria-label={ t( 'Description' ) } disabled={ ! item.canEdit } onChange={ ( e ) => setDescription( e.target.value ) } />
@@ -98,14 +98,12 @@ function Row( { type, item, status, reload }: { type: ObjectType; item: Item; st
 						) ) }
 					</div>
 				) }
-			</td>
-			<td>
-				<label><input type="checkbox" checked={ noindex } disabled={ ! item.canEdit } onChange={ ( e ) => setNoindex( e.target.checked ) } /> noindex</label>
-			</td>
-			<td>
+				<p>
+				<label><input type="checkbox" checked={ noindex } disabled={ ! item.canEdit } onChange={ ( e ) => setNoindex( e.target.checked ) } /> noindex</label>{ ' ' }
 				<button type="button" className="uxs-btn uxs-btn--small uxs-btn--primary" disabled={ ! dirty || ! item.canEdit || save.isPending } onClick={ () => save.mutate() }>{ t( 'Save' ) }</button>{ ' ' }
 				<button type="button" className="uxs-btn uxs-btn--small" disabled={ ! item.canEdit } onClick={ () => setOpen( ! open ) }>{ t( 'Suggest' ) }</button>{ ' ' }
 				<button type="button" className="uxs-btn uxs-btn--small" disabled={ ! item.canEdit || ! status.output || refresh.isPending } onClick={ () => refresh.mutate() }>{ t( 'Refresh preview' ) }</button>
+				</p>
 			</td>
 		</tr>
 	);
@@ -155,7 +153,7 @@ export function Bulk( { status }: { status: Status } ): JSX.Element {
 			{ ! list.data ? ( list.error ? <div className="uxs-notice">{ list.error.message }</div> : <Loading /> ) : (
 				<>
 					<table className="uxs-table">
-						<thead><tr><th>{ t( 'Item' ) }</th><th>{ t( 'Title and description' ) }</th><th>{ t( 'Indexing' ) }</th><th /></tr></thead>
+						<thead><tr><th>{ t( 'Item' ) }</th><th>{ t( 'Title and description' ) }</th></tr></thead>
 						<tbody>
 							{ list.data.items.map( ( item ) => <Row key={ `${ type }-${ item.id }-${ item.title }-${ item.description }` } type={ type } item={ item } status={ status } reload={ reload } /> ) }
 						</tbody>
