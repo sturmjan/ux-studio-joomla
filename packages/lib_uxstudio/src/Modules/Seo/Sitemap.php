@@ -3,6 +3,7 @@
 namespace Ux1\UxStudio\Modules\Seo;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Multilanguage;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Component\Content\Site\Helper\RouteHelper;
 use Joomla\Database\DatabaseInterface;
@@ -56,7 +57,7 @@ final class Sitemap
             return null;
         }
         // The host is part of the key: cached addresses must never come from another host name.
-        $key  = substr(sha1(Uri::root() . '|' . $this->perPage() . '|' . json_encode([$this->config->get('sitemap_images'), $this->config->get('sitemap_exclude_categories'), $this->config->get('sitemap_exclude_ids'), $this->config->get('noindex_empty_categories'), Factory::getApplication()->get('sef_rewrite'), Factory::getApplication()->get('sef')])), 0, 16);
+        $key  = substr(sha1(Uri::root() . '|' . $this->perPage() . '|' . json_encode([$this->config->get('sitemap_images'), $this->config->get('sitemap_exclude_categories'), $this->config->get('sitemap_exclude_ids'), $this->config->get('noindex_empty_categories'), $this->config->get('sitemap_menu'), Factory::getApplication()->get('sef_rewrite'), Factory::getApplication()->get('sef')])), 0, 16);
         $dir  = self::dir() . '/' . $key;
         $file = $dir . '/' . $name;
         if (is_file($file) && filemtime($file) > time() - self::TTL) {
@@ -162,9 +163,9 @@ final class Sitemap
         } elseif ($type === 'category') {
             $q->where($db->quoteName('a.extension') . " = 'com_content'")->where($db->quoteName('a.published') . ' = 1');
             if ($this->config->on('noindex_empty_categories', true)) {
-                // Same rule as the head: a category with neither an article nor a subcategory is noindex.
+                // Same rule as the head: a category with neither an article nor a subcategory is noindex, unless it asks for index.
                 $q->where('(' . $db->quoteName('a.rgt') . ' - ' . $db->quoteName('a.lft') . ' > 1 OR EXISTS (SELECT 1 FROM ' . $db->quoteName('#__content', 'x')
-                    . ' WHERE ' . $db->quoteName('x.catid') . ' = ' . $db->quoteName('a.id') . ' AND ' . $db->quoteName('x.state') . ' = 1))');
+                    . ' WHERE ' . $db->quoteName('x.catid') . ' = ' . $db->quoteName('a.id') . ' AND ' . $db->quoteName('x.state') . ' = 1) OR ' . $db->quoteName('a.metadata') . ' LIKE ' . $db->quote('%"robots":"index%') . ')');
             }
         } else {
             $q->where($db->quoteName('a.client_id') . ' = 0')->where($db->quoteName('a.published') . ' = 1')->where($db->quoteName('a.type') . " = 'component'")
@@ -172,6 +173,7 @@ final class Sitemap
                 ->where($db->quoteName('a.link') . " NOT LIKE '%option=com_users%'")
                 ->where($db->quoteName('a.link') . " NOT LIKE '%option=com_finder%'")
                 ->where($db->quoteName('a.link') . " NOT LIKE '%option=com_search%'")
+                ->where($db->quoteName('a.link') . " NOT LIKE '%view=form%'")
                 ->where('(' . $db->quoteName('a.home') . ' = 1 OR (' . $db->quoteName('a.link') . " NOT LIKE '%option=com_content&view=article&%' AND " . $db->quoteName('a.link') . " NOT LIKE '%option=com_content&view=category&%'))");
         }
     }
@@ -205,7 +207,9 @@ final class Sitemap
             $robots = array_merge(Clean::robots($seo['robots'] ?? []), Clean::nativeRobots($native));
             if (($robots['index'] ?? true) === false || Clean::url($seo['canonical'] ?? '') !== ''
                 || ($type === 'article' && (\in_array((int) $row->id, $excludedIds, true) || \in_array((int) $row->catid, $excludedCats, true)))
-                || ($type === 'category' && \in_array((int) $row->id, $excludedCats, true))) {
+                || ($type === 'category' && \in_array((int) $row->id, $excludedCats, true))
+                // On a multilingual site the root only redirects to the home page of a language.
+                || ($type === 'menu' && $row->home && $row->language === '*' && Multilanguage::isEnabled())) {
                 continue;
             }
             $rows[(int) $row->id] = $row;
@@ -214,10 +218,12 @@ final class Sitemap
             return [];
         }
         $alternates = $this->alternates($type, array_keys($rows));
+        $hidden     = $type === 'menu' ? [] : $this->hiddenByMenu($type);
         $out        = [];
         foreach ($rows as $id => $row) {
             $loc = $this->location($type, $row);
-            if ($loc === '') {
+            $native = Clean::nativeRobots((new Registry($row->metadata))->get('robots', ''))['index'] ?? null;
+            if ($loc === '' || (isset($hidden[$loc]) && $native !== true)) {
                 continue;
             }
             $images = [];
@@ -240,6 +246,32 @@ final class Sitemap
                 'images'     => $images,
                 'alternates' => $alternates[$id] ?? [],
             ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Addresses of articles or categories whose own menu item says noindex or points its canonical elsewhere: the head
+     * of those pages follows the menu item.
+     *
+     * @return array<string,true>
+     */
+    private function hiddenByMenu(string $type): array
+    {
+        $db   = $this->db;
+        $like = '%option=com_content&view=' . $type . '&%';
+        $q    = $db->createQuery()->select($db->quoteName(['a.id', 'a.language', 'a.params', 'm.data']))->from($db->quoteName('#__menu', 'a'))
+            ->join('LEFT', $db->quoteName(MetaStore::TABLE, 'm'), $db->quoteName('m.object_type') . " = 'menu' AND " . $db->quoteName('m.object_id') . ' = ' . $db->quoteName('a.id'))
+            ->where($db->quoteName('a.client_id') . ' = 0')->where($db->quoteName('a.published') . ' = 1')
+            ->where($db->quoteName('a.link') . ' LIKE :link')->bind(':link', $like);
+        $out = [];
+        foreach ($db->setQuery($q)->loadObjectList() as $row) {
+            $seo    = MetaStore::decode($row->data);
+            $robots = array_merge(Clean::robots($seo['robots'] ?? []), Clean::nativeRobots((new Registry($row->params))->get('robots', '')));
+            if (($robots['index'] ?? true) === false || Clean::url($seo['canonical'] ?? '') !== '') {
+                $out[Urls::route('index.php?Itemid=' . (int) $row->id . ($row->language !== '*' ? '&lang=' . $row->language : ''))] = true;
+            }
         }
 
         return $out;

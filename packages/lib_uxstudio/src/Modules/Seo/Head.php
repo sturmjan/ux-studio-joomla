@@ -3,10 +3,10 @@
 namespace Ux1\UxStudio\Modules\Seo;
 
 use Joomla\CMS\Application\CMSWebApplicationInterface;
+use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
-use Joomla\Registry\Registry;
 
 \defined('_JEXEC') or die;
 
@@ -102,8 +102,7 @@ final class Head
             }
         } elseif ($matches) {
             [$meta, $image] = (new MetaStore($this->db))->row('menu', $menuId);
-            $page = $loader->fromMenu($menuId, (string) $active->title, $active->getParams(), $meta, $home);
-            $page->language   = (string) $active->language;
+            $page = $loader->fromMenu($menuId, (string) $active->title, $active->getParams(), $meta, $home, (string) $active->language);
             $page->imageCache = $image;
         } else {
             $page = new Page();
@@ -111,14 +110,26 @@ final class Head
 
         $start = max(0, $input->getInt('start', $input->getInt('limitstart', 0)));
         if ($start > 0 && $page->kind !== 'article') {
-            $params = $active ? $active->getParams() : new Registry();
-            $limit  = (int) $params->get('num_leading_articles', 0) + (int) $params->get('num_intro_articles', 0);
-            $limit  = $limit ?: max(1, (int) $app->get('list_limit', 20));
             $page->start  = $start;
-            $page->number = intdiv($start, $limit) + 1;
+            $page->number = intdiv($start, $this->perPage($app, $option, $view)) + 1;
         }
 
         return $page;
+    }
+
+    /** How many items one page of this listing holds, the way com_content counts it. */
+    private function perPage(CMSWebApplicationInterface $app, string $option, string $view): int
+    {
+        $limit = 0;
+        if ($option === 'com_content' && $app instanceof SiteApplication) {
+            $params = $app->getParams('com_content');
+            $blog   = $view === 'featured' || $app->getInput()->getCmd('layout') === 'blog' || $params->get('layout_type') === 'blog';
+            $limit  = $blog
+                ? (int) $params->get('num_leading_articles') + (int) $params->get('num_intro_articles') + (int) $params->get('num_links')
+                : $app->getInput()->getInt('limit', (int) $params->get('display_num'));
+        }
+
+        return max(1, $limit ?: (int) $app->get('list_limit', 20));
     }
 
     /** Joomla shows an error page for what the visitor may not read; nothing of the object may leak into it. */

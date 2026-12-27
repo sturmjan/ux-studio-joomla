@@ -126,15 +126,14 @@ final class Loader
         if (!$row) {
             return null;
         }
-        $p = $this->fromMenu((int) $row->id, (string) $row->title, new Registry($row->params), MetaStore::decode($row->data), (bool) $row->home);
-        $p->language   = (string) $row->language;
+        $p = $this->fromMenu((int) $row->id, (string) $row->title, new Registry($row->params), MetaStore::decode($row->data), (bool) $row->home, (string) $row->language);
         $p->public     = (int) $row->published === 1 && self::guest((int) $row->access) && $row->type === 'component';
         $p->imageCache = MetaStore::decode($row->image_cache);
 
         return $p;
     }
 
-    public function fromMenu(int $id, string $title, Registry $params, array $meta, bool $home): Page
+    public function fromMenu(int $id, string $title, Registry $params, array $meta, bool $home, string $language = '*'): Page
     {
         $p = new Page();
         $p->kind              = $home ? 'home' : 'page';
@@ -145,7 +144,9 @@ final class Loader
         $p->nativeDescription = trim((string) $params->get('menu-meta_description', ''));
         $p->nativeRobots      = Clean::nativeRobots($params->get('robots', ''));
         $p->image             = (string) $params->get('menu_image', '');
-        $p->route             = 'index.php?Itemid=' . $id;
+        $p->language          = $language;
+        // Without the language the router would use the one of the current request (wrong in the administration).
+        $p->route             = 'index.php?Itemid=' . $id . ($language !== '*' && $language !== '' ? '&lang=' . $language : '');
         $p->meta              = $meta;
 
         return $p;
