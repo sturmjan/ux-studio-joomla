@@ -66,3 +66,14 @@ Postup práce: každou oblast staví Sonnet agent, kontroluje Opus (bezpečnost,
 ## F4 Bezpečnostní audit (Opus, 2026-11-07)
 - [x] Průřezový audit všech veřejných vstupů, ACL, XSS, SSRF, uploadů, HMAC; 11 z 12 nálezů opraveno (commity 3c544e7..aaa5997)
 - [ ] Rozhodnout: má čtení odpovědí formulářů a odběratelů exit popupu vyžadovat core.admin (dnes core.manage = skupina Administrator)?
+
+## F5 Modul SEO (2026-12-27, větev feature/seo, popis docs/seo.md)
+- [x] J1 data, šablony s proměnnými, hlavička, pole v editoru článků, kategorií a menu
+- [x] J2 XML sitemapy s obrázky a hreflang, IndexNow, robots.txt blokem se zálohou, drobečky ve schema
+- [x] J3 panel analýzy, návrhy, živé náhledy, hromadný editor
+- [x] J3b obrázky pro sdílení a obnova náhledu přes Scheduler
+- [x] J4 schema graf, atributy externích odkazů, alt obrázků, údaje o firmě
+- [ ] J5 AI návrhy: čeká, až bude mít edice AI vrstvu (statistiky se nedělají)
+- [x] Živé ověření na jednorázovém webu Joomla 5.4.10 (tests/e2e/seo.mjs)
+- [ ] Ověřit na Joomle 6 a z čistého instalačního zipu
+- [ ] Ověřit hreflang na vícejazyčném webu, IndexNow a obnovu Facebooku na veřejné doméně
