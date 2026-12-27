@@ -180,8 +180,8 @@ final class Module extends BaseModule
                 return;
             }
             $id = (int) $item->id;
-            // A category decides whether its articles are public.
-            $type === 'category' ? $sitemap->invalidate() : $sitemap->invalidate($type, $id);
+            // A category decides whether its articles are public, a menu item whether its page may be indexed.
+            $type === 'article' ? $sitemap->invalidate($type, $id) : $sitemap->invalidate();
             if ($type === 'article' && $config->on('noindex_empty_categories', true)) {
                 // The article may have filled or emptied a category.
                 $sitemap->invalidateType('category');
@@ -200,6 +200,7 @@ final class Module extends BaseModule
             }
             if ($this->ctx()->isAdmin()) {
                 $this->editor()->save($type, $item, $event->getArgument('data') ?? $event->getArgument(3));
+                $this->warnVariables($type, $id);
             }
             if ($queue) {
                 $this->enqueue($type, $id, []);
@@ -207,6 +208,23 @@ final class Module extends BaseModule
         } catch (\Throwable $e) {
             // Never block a save.
             Log::add('seo save: ' . $e->getMessage(), Log::WARNING, 'uxstudio');
+        }
+    }
+
+    /** Joomla prints its own title and description fields as they are while the SEO output is off. */
+    private function warnVariables(string $type, int $id): void
+    {
+        if ($this->config()->on('output_enabled')) {
+            return;
+        }
+        $loader = new Loader($this->ctx()->db());
+        $page   = match ($type) {
+            'article'  => $loader->article($id),
+            'category' => $loader->category($id),
+            default    => $loader->menu($id),
+        };
+        if ($page !== null && Variables::used($page->nativeTitle . ' ' . $page->nativeDescription)) {
+            $this->ctx()->app()->enqueueMessage(Text::_('UXS_SEO_WARN_VARIABLES'), 'warning');
         }
     }
 

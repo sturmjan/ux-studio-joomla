@@ -73,6 +73,14 @@ final class Variables
         return (string) preg_replace_callback('/\x02(\d+)\x03/', static fn (array $m): string => $values[(int) $m[1]] ?? '', $out);
     }
 
+    /** Does the text use a known variable? */
+    public static function used(string $text): bool
+    {
+        preg_match_all(self::TOKEN, $text, $found);
+
+        return array_intersect(array_map('strtolower', $found[2]), self::NAMES) !== [];
+    }
+
     public static function plain(string $value): string
     {
         $value = (string) preg_replace('/<(script|style)\b[^>]*>.*?<\/\1>/is', ' ', $value);

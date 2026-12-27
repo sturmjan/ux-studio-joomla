@@ -124,7 +124,9 @@ final class Editor
     public function save(string $type, object $item, mixed $data): void
     {
         $fields = \is_array($data) ? ($data['uxsseo'] ?? null) : null;
-        if ($fields === null) {
+        // Only for menu items: saving something else in the same request (a category created from the article form)
+        // must not receive the tab of the object on screen.
+        if ($fields === null && $type === 'menu' && $this->ctx->app()->getInput()->getCmd('option') === 'com_menus') {
             // The menu item model sends no data with its event: take the submitted form.
             $posted = $this->ctx->app()->getInput()->post->get('jform', [], 'array');
             $fields = $posted['uxsseo'] ?? null;

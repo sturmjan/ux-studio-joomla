@@ -36,7 +36,7 @@ Veřejná stránka dělá navíc dva dotazy: nastavení modulu (čte ho jádro) 
 ## Známá omezení
 
 - Proměnné (`%sep%`, `%sitename%`) zapsané do nativního pole Joomly se nahradí jen při zapnutém výstupu. Po vypnutí
-  modulu je Joomla zobrazí doslova.
+  modulu je Joomla zobrazí doslova. Při uložení s vypnutým výstupem na to administrace upozorní.
 - Joomla v podsložce: vyhledávače čtou jen `robots.txt` v kořeni domény.
 - Instagram, WhatsApp, LinkedIn, X a další sítě se k obnově náhledu vynutit nedají.
 - Zrušení publikace se hlásí IndexNow jen u stránek, které už fronta dříve zpracovala.

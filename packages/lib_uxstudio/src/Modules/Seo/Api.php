@@ -3,12 +3,14 @@
 namespace Ux1\UxStudio\Modules\Seo;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Database\ParameterType;
 use Joomla\Registry\Registry;
 use Ux1\UxStudio\Core\ApiException;
 use Ux1\UxStudio\Core\ApiRequest;
 use Ux1\UxStudio\Core\ModuleContext;
+use Ux1\UxStudio\Core\RateLimiter;
 use Ux1\UxStudio\Modules\Seo\Social\Generator;
 use Ux1\UxStudio\Modules\Seo\Social\Refresh;
 use Ux1\UxStudio\Modules\Seo\Social\Template;
@@ -157,6 +159,10 @@ final class Api
             $current = (string) (new Registry($type === 'menu' ? $row['params'] : $row['metadata']))->get('robots', '');
             $follow  = str_contains($current, 'nofollow') ? 'nofollow' : 'follow';
             $robots  = filter_var($body['noindex'], FILTER_VALIDATE_BOOLEAN) ? 'noindex, ' . $follow : ($follow === 'nofollow' ? 'index, nofollow' : '');
+            // "Inherit" would keep an empty category noindex: unticking it has to say index.
+            if ($robots === '' && $type === 'category' && $this->config()->on('noindex_empty_categories', true) && (new Loader($db))->category($id)?->empty) {
+                $robots = 'index, follow';
+            }
         }
 
         // Joomla's own fields.
@@ -215,7 +221,9 @@ final class Api
     private function changed(string $type, int $id): void
     {
         $config = $this->config();
-        (new Sitemap($config, $this->ctx->db()))->invalidate($type, $id);
+        $sitemap = new Sitemap($config, $this->ctx->db());
+        // A menu item or a category also decides about other addresses.
+        $type === 'article' ? $sitemap->invalidate($type, $id) : $sitemap->invalidate();
         foreach (['com_content', 'com_menus'] as $group) {
             try {
                 Factory::getContainer()->get(\Joomla\CMS\Cache\CacheControllerFactoryInterface::class)
@@ -243,6 +251,14 @@ final class Api
         }
     }
 
+    private function throttle(ApiRequest $r, string $name, int $limit, int $seconds): void
+    {
+        $retry = (new RateLimiter($this->ctx->db()))->hit('seo-' . $name . ':' . $r->user()->id, $limit, $seconds);
+        if ($retry > 0) {
+            throw new ApiException(Text::_('UXS_CORE_ERR_RATE_LIMIT'), 429, 'rate_limited', null, ['Retry-After' => (string) $retry]);
+        }
+    }
+
     /** "Refresh now": image, cache and networks of one object at once. */
     public function refresh(ApiRequest $r): array
     {
@@ -253,6 +269,8 @@ final class Api
         if (!$config->on('output_enabled')) {
             throw new ApiException('Switch on SEO output first.', 409, 'output_off');
         }
+        // Draws an image and calls the networks.
+        $this->throttle($r, 'refresh', 20, 60);
         $loader = new Loader($this->ctx->db());
         $page   = match ($type) {
             'article'  => $loader->article($id),
@@ -274,6 +292,11 @@ final class Api
         if (!$r->user()->authorise('core.manage', $component) || !$r->user()->authorise('core.edit', $component)) {
             throw new ApiException('You may not edit these items.', 403, 'forbidden');
         }
+        if (!$this->config()->on('output_enabled')) {
+            throw new ApiException('Switch on SEO output first.', 409, 'output_off');
+        }
+        // One click walks up to 50 batches.
+        $this->throttle($r, 'refresh-all', 150, 600);
         $db = $this->ctx->db();
         [$table, $column] = $type === 'article' ? ['#__content', 'state'] : [$type === 'category' ? '#__categories' : '#__menu', 'published'];
         $after = max(0, $r->int('after'));
