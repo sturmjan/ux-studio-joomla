@@ -1,0 +1,20 @@
+{
+	"description": "No focus keyword set",
+	"input": {
+		"type": "post",
+		"locale": "cs_CZ",
+		"title": "Nejlepší výlety",
+		"description": "Popis.",
+		"url": "/vylety/",
+		"content": "<p>Text o výletech.</p>",
+		"keywords": [],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"keyword_in_title": "bad",
+		"keyword_density": "bad",
+		"keyword_unique": "bad",
+		"title_power_word": "good",
+		"title_number": "bad"
+	}
+}

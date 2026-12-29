@@ -1,0 +1,18 @@
+{
+	"description": "Keyword repeated far too often",
+	"input": {
+		"type": "post",
+		"locale": "cs_CZ",
+		"title": "Vířivka",
+		"description": "",
+		"url": "/virivka/",
+		"content": "<p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p><p>Vířivka u chaty, vířivka v hotelu a zase vířivka.</p>",
+		"keywords": [
+			"vířivka"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"keyword_density": "bad"
+	}
+}

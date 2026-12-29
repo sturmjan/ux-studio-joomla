@@ -1,0 +1,28 @@
+{
+	"description": "Czech post with nothing filled in",
+	"input": {
+		"type": "post",
+		"locale": "cs_CZ",
+		"title": "",
+		"description": "",
+		"url": "",
+		"content": "",
+		"keywords": [
+			"wellness pobyt"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"maxScore": 5,
+	"expect": {
+		"keyword_in_title": "bad",
+		"keyword_in_content": "bad",
+		"content_length": "bad",
+		"keyword_density": "na",
+		"url_length": "na",
+		"internal_links": "bad",
+		"external_dofollow": "na",
+		"media": "bad",
+		"short_paragraphs": "na",
+		"keyword_unique": "na"
+	}
+}

@@ -139,6 +139,30 @@
 	&.is-error { border-left-color: var(--uxs-danger); }
 }
 
+/* ---- SEO bulk editor: one item per row, its fields stacked in the second column ---- */
+#uxs-root .uxs-seo-bulk {
+	td { vertical-align: top; }
+	.uxs-seo-item { width: 200px; min-width: 140px; overflow-wrap: anywhere; }
+}
+#uxs-root .uxs-seo-fields {
+	display: flex;
+	flex-direction: column;
+	gap: var(--uxs-sp-3);
+
+	.uxs-input { width: 100%; }
+	.uxs-input:disabled { opacity: 0.6; cursor: not-allowed; }
+	.uxs-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uxs-sp-3); }
+}
+#uxs-root .uxs-seo-check { display: inline-flex; align-items: center; gap: var(--uxs-sp-2); margin: 0; color: var(--uxs-text); }
+#uxs-root .uxs-seo-suggest {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--uxs-sp-2);
+
+	.uxs-btn { white-space: normal; text-align: left; justify-content: flex-start; font-weight: 400; }
+}
+
 @media (prefers-reduced-motion: reduce) {
 	#uxs-root * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

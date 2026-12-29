@@ -1,0 +1,20 @@
+{
+	"description": "Block comments, scripts and shortcodes are not text",
+	"input": {
+		"type": "post",
+		"locale": "cs_CZ",
+		"title": "Tábor",
+		"description": "",
+		"url": "/tabor/",
+		"content": "<!-- wp:yoast-seo/table-of-contents --><ul></ul><!-- /wp:table-of-contents --><!-- wp:table-of-contents /--><script>var tabor = 1;</script><style>.tabor{}</style>[video src=\"x.mp4\"]<p title=\"tábor > tábor\">Léto.</p>",
+		"keywords": [
+			"tábor"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"toc": "good",
+		"keyword_in_content": "bad",
+		"media": "good"
+	}
+}

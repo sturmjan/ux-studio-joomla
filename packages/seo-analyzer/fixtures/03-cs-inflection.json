@@ -1,0 +1,22 @@
+{
+	"description": "Keyword in other grammatical cases than in the text",
+	"input": {
+		"type": "post",
+		"locale": "cs_CZ",
+		"title": "Co nabízejí pobyty v Krkonoších",
+		"description": "S naším pobytem v Krkonoších si odpočinete.",
+		"url": "/pobyt-v-krkonosich/",
+		"content": "<p>O pobytech v Krkonoších píšeme často.</p>",
+		"keywords": [
+			"pobyt v Krkonoších"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"keyword_in_title": "good",
+		"keyword_in_description": "good",
+		"keyword_in_url": "good",
+		"keyword_in_content": "good",
+		"keyword_in_first_content": "good"
+	}
+}

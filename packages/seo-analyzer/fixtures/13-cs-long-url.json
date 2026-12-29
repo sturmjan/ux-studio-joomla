@@ -1,0 +1,19 @@
+{
+	"description": "Very long address",
+	"input": {
+		"type": "post",
+		"locale": "cs_CZ",
+		"title": "Lyžování",
+		"description": "",
+		"url": "https://example.com/kategorie/zimni-dovolena/nejlepsi-mista-pro-lyzovani-s-detmi-v-ceskych-horach-pruvodce/",
+		"content": "",
+		"keywords": [
+			"lyžování"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"url_length": "bad",
+		"keyword_in_url": "good"
+	}
+}

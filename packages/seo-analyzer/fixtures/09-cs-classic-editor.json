@@ -1,0 +1,19 @@
+{
+	"description": "Paragraphs separated by blank lines only",
+	"input": {
+		"type": "post",
+		"locale": "cs_CZ",
+		"title": "Sauna",
+		"description": "",
+		"url": "/sauna/",
+		"content": "Okolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.\n\nOkolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.",
+		"keywords": [
+			"sauna"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"short_paragraphs": "good",
+		"keyword_in_content": "bad"
+	}
+}

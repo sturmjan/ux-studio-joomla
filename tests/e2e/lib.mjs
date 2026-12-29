@@ -10,11 +10,13 @@ export const SHOTS = 'C:/Users/sturm/.claude/screenshots/';
 
 function env() {
 	const out = {};
-	for (const line of fs.readFileSync(path.join(ROOT, '.env.local'), 'utf8').split(/\r?\n/)) {
+	const file = path.join(ROOT, '.env.local');
+	for (const line of fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split(/\r?\n/) : []) {
 		const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
 		if (m) out[m[1]] = m[2];
 	}
-	return out;
+	// Variables of the process win, for a disposable site with its own login.
+	return { ...out, ...process.env };
 }
 
 export const SITES = {

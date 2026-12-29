@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && vite build -c vite.seo-editor.config.ts",
     "watch": "vite build --watch",
     "typecheck": "tsc --noEmit"
   },

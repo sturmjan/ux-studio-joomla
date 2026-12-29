@@ -1,0 +1,19 @@
+{
+	"description": "Embedded video counts as media",
+	"input": {
+		"type": "post",
+		"locale": "en",
+		"title": "Tour",
+		"description": "",
+		"url": "/tour/",
+		"content": "<iframe src=\"https://www.youtube.com/embed/abc\"></iframe><p>A tour.</p>",
+		"keywords": [
+			"tour"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"media": "good",
+		"keyword_in_image_alt": "na"
+	}
+}

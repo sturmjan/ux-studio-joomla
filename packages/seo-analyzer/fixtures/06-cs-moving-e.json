@@ -1,0 +1,20 @@
+{
+	"description": "Moving e: domek - domku",
+	"input": {
+		"type": "post",
+		"locale": "cs_CZ",
+		"title": "Život v malém domku",
+		"description": "Domky k pronájmu.",
+		"url": "/domek/",
+		"content": "<p>Bydlení v domku má kouzlo.</p>",
+		"keywords": [
+			"domek"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"keyword_in_title": "good",
+		"keyword_in_description": "good",
+		"keyword_in_content": "good"
+	}
+}

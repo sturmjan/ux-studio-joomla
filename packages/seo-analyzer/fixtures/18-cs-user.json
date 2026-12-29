@@ -1,0 +1,21 @@
+{
+	"description": "Author archive",
+	"input": {
+		"type": "user",
+		"locale": "cs_CZ",
+		"title": "Jana Nováková, autorka",
+		"description": "Články od Jany Novákové.",
+		"url": "/autor/jana-novakova/",
+		"content": "<p>Jana Nováková píše o cestování.</p>",
+		"keywords": [
+			"Jana Nováková"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"keyword_in_title": "good",
+		"keyword_in_description": "good",
+		"keyword_in_content": "good",
+		"title_keyword_start": "good"
+	}
+}

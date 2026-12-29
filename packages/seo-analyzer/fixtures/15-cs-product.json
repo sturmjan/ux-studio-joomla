@@ -1,0 +1,31 @@
+{
+	"description": "Product with schema and reviews",
+	"input": {
+		"type": "product",
+		"locale": "cs_CZ",
+		"title": "Dárkový poukaz na wellness",
+		"description": "Dárkový poukaz pro dva.",
+		"url": "/produkt/darkovy-poukaz/",
+		"content": "<p>Dárkovým poukazem potěšíte každého. Okolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období. Okolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období. Okolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období. Okolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období. Okolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období. Okolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období. Okolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období. Okolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období. Okolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období. Okolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období. Okolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období. Okolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období. Okolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období. Okolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období. Okolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období. Okolní krajina nabízí mnoho možností k procházkám a odpočinku v každém ročním období.</p>",
+		"keywords": [
+			"dárkový poukaz"
+		],
+		"siteUrl": "https://example.com",
+		"images": [
+			{
+				"alt": "Dárkový poukaz"
+			}
+		],
+		"product": {
+			"hasSchema": true,
+			"reviewsEnabled": true
+		}
+	},
+	"expect": {
+		"product_schema": "good",
+		"reviews_enabled": "good",
+		"media": "good",
+		"keyword_in_image_alt": "good",
+		"content_length": "good"
+	}
+}

@@ -1,0 +1,23 @@
+{
+	"description": "Category archive",
+	"input": {
+		"type": "term",
+		"locale": "cs_CZ",
+		"title": "Chaty s vířivkou",
+		"description": "Všechny chaty s vířivkou.",
+		"url": "/chaty-s-virivkou/",
+		"content": "<p>Vyberte si chatu s vířivkou podle lokality a velikosti.</p>",
+		"keywords": [
+			"chata s vířivkou"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"keyword_in_title": "good",
+		"keyword_in_url": "good",
+		"keyword_in_content": "good",
+		"keyword_density": "good",
+		"content_length": "bad",
+		"media": "bad"
+	}
+}

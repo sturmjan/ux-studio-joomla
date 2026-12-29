@@ -1,0 +1,20 @@
+{
+	"description": "Consonant change Praha - Praze",
+	"input": {
+		"type": "post",
+		"locale": "cs_CZ",
+		"title": "Víkend v Praze s dětmi",
+		"description": "Praha nabízí hodně zábavy.",
+		"url": "/praha/",
+		"content": "<p>V Praze je krásně.</p>",
+		"keywords": [
+			"Praha"
+		],
+		"siteUrl": "https://example.com"
+	},
+	"expect": {
+		"keyword_in_title": "good",
+		"keyword_in_content": "good",
+		"title_sentiment": "bad"
+	}
+}
