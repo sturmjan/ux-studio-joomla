@@ -203,7 +203,7 @@ final class Module extends BaseModule
                 $this->warnVariables($type, $id);
             }
             if ($queue) {
-                $this->enqueue($type, $id, []);
+                $this->enqueue($type, $id, (new Refresh($config, $db, $this->ctx()->store()))->status($type, $id));
             }
         } catch (\Throwable $e) {
             // Never block a save.

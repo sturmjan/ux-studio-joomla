@@ -75,7 +75,7 @@ final class Head
         if ($active) {
             $query   = $active->query;
             $matches = ($query['option'] ?? '') === $option && ($query['view'] ?? '') === $view
-                && (int) ($query['id'] ?? 0) === ($view === 'article' || $view === 'category' ? $id : (int) ($query['id'] ?? 0));
+                && array_values(array_map('intval', (array) ($query['id'] ?? 0))) === array_values(array_map('intval', (array) $input->get('id', 0, 'raw')));
         }
         $menuId = $matches ? (int) $active->id : 0;
         $home   = $matches && $active->home;

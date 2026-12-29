@@ -222,7 +222,8 @@ final class Sitemap
         $out        = [];
         foreach ($rows as $id => $row) {
             $loc = $this->location($type, $row);
-            $native = Clean::nativeRobots((new Registry($row->metadata))->get('robots', ''))['index'] ?? null;
+            // Menu rows carry no metadata column (and nothing hides them by menu).
+            $native = $type === 'menu' ? null : (Clean::nativeRobots((new Registry($row->metadata))->get('robots', ''))['index'] ?? null);
             if ($loc === '' || (isset($hidden[$loc]) && $native !== true)) {
                 continue;
             }
