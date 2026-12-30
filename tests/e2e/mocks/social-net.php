@@ -46,6 +46,9 @@ final class Net
         }
         if ($host === 'graph.facebook.com') {
             if (str_ends_with($path, '/published_posts')) {
+                if (is_file(sys_get_temp_dir() . '/uxs-social-fb-one')) {
+                    return self::json(['data' => [['id' => '555_1', 'message' => 'Facebook text only post #news', 'created_time' => '2026-12-21T09:00:00+0000', 'permalink_url' => 'https://www.facebook.com/555/posts/1']]]);
+                }
                 return self::json(['data' => [
                     ['id' => '555_1', 'message' => 'Facebook text only post #news', 'created_time' => '2026-12-21T09:00:00+0000', 'permalink_url' => 'https://www.facebook.com/555/posts/1', 'reactions' => ['summary' => ['total_count' => 7]]],
                     ['id' => '555_2', 'message' => 'Facebook photo', 'created_time' => '2026-12-19T09:00:00+0000', 'permalink_url' => 'https://www.facebook.com/555/posts/2', 'full_picture' => $img('fb2')],
@@ -73,6 +76,15 @@ final class Net
     public function page(string $url, array $headers = [], int $maxBytes = self::MAX_BYTES): array
     {
         self::log('PAGE ' . $url);
+        // Something that happens while a synchronisation is downloading: SQL of the test, run once at the first image of a pin.
+        $during = sys_get_temp_dir() . '/uxs-social-during';
+        if (str_contains($url, 'pinimg') && is_file($during)) {
+            $db = \Joomla\CMS\Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class);
+            foreach (array_filter(array_map('trim', explode(';', (string) file_get_contents($during)))) as $query) {
+                $db->setQuery($query)->execute();
+            }
+            unlink($during);
+        }
         $p = parse_url($url);
         if (str_ends_with($p['path'], '.png') || str_ends_with($p['path'], '.jpg')) {
             $im = imagecreatetruecolor(600, 600);

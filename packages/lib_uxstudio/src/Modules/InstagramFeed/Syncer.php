@@ -115,14 +115,51 @@ final class Syncer
             }
             $file = $file !== '' ? $file : $images->store($key, $url);
             if ($file !== '') {
-                $this->store->setLocalFile($row['id'], $file);
-                ++$done;
+                if ($this->store->setLocalFile($row['id'], $file)) {
+                    ++$done;
+                } else {
+                    ImageCache::remove($file);
+                }
+            } elseif ($images->isFull()) {
+                break; // not the post's fault
             } else {
                 $this->store->markDownloadFailed($row['id']);
             }
         }
 
         return $done;
+    }
+
+    /**
+     * Runs $one for every source, the longest not synchronised first, so that sources left out for lack of time get their
+     * turn next time. A source that fails or is left out does not stop the others.
+     *
+     * @param array<string,array<string,mixed>>                        $sources
+     * @param callable(string,array<string,mixed>):array<string,int> $one
+     * @return array{totals:array<string,int>,done:int,errors:array<int,array{source:string,message:string}>,skipped:int,failure:?\Throwable}
+     */
+    public static function each(array $sources, int $deadline, callable $one, string $skippedMessage): array
+    {
+        uasort($sources, static fn (array $a, array $b): int => strcmp((string) ($a['synced_at'] ?? ''), (string) ($b['synced_at'] ?? '')));
+        $out = ['totals' => ['fetched' => 0, 'new' => 0, 'updated' => 0, 'removed' => 0, 'skipped' => 0], 'done' => 0, 'errors' => [], 'skipped' => 0, 'failure' => null];
+        foreach ($sources as $key => $source) {
+            if (time() >= $deadline) {
+                ++$out['skipped'];
+                $out['errors'][] = ['source' => (string) $key, 'message' => $skippedMessage];
+                continue;
+            }
+            try {
+                foreach ($one((string) $key, $source) as $name => $value) {
+                    $out['totals'][$name] += $value;
+                }
+                ++$out['done'];
+            } catch (\Throwable $e) {
+                $out['failure'] ??= $e;
+                $out['errors'][] = ['source' => (string) $key, 'message' => mb_substr($e->getMessage(), 0, 250)];
+            }
+        }
+
+        return $out;
     }
 
     /**

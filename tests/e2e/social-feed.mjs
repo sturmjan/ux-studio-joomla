@@ -19,6 +19,8 @@ const TAG = 'SF e2e';
 const run = promisify(execFile);
 const sql = (site, q) => execFileSync(MYSQL, ['-uroot', '--default-character-set=utf8mb4', '-N', '-B', site.db, '-e', q], { encoding: 'utf8' }).trim();
 const lostFlag = path.join(os.tmpdir(), 'uxs-social-lost');
+const duringFlag = path.join(os.tmpdir(), 'uxs-social-during');
+const fbOneFlag = path.join(os.tmpdir(), 'uxs-social-fb-one');
 
 async function api(site, method, route, body) {
 	const args = [`${ROOT}/bin/jadmin.mjs`, site.key, method, route];
@@ -38,6 +40,8 @@ async function api(site, method, route, body) {
 
 const calls = [];
 let deny = false;
+let profileFails = false;
+let fbAccount = '555';
 
 function broker() {
 	const server = http.createServer((req, res) => {
@@ -70,6 +74,7 @@ function broker() {
 			}
 			// The connection of earlier versions (Graph API proxy of UX1 Network app).
 			if (page === 'instagram_api') {
+				if (action === 'profile' && profileFails) return json({ success: false, error: 'mock: profile refused' }, 500);
 				if (action === 'profile') return json({ success: true, data: { profile: { username: 'mock.studio', account_type: 'BUSINESS', media_count: 2 } } });
 				if (action === 'media') {
 					const item = (id) => ({ id, media_type: 'IMAGE', media_url: `https://cdn.mock.test/legacy${id}.png`, permalink: 'https://www.instagram.com/p/x/', caption: 'Legacy', timestamp: '2026-12-01T10:00:00+0000' });
@@ -81,7 +86,7 @@ function broker() {
 				return json({ success: true, access_token: 'mock-ig-token-SECRET', expires_in: 5184000, ig_user_id: '42', username: 'mock.studio', account_type: 'BUSINESS' });
 			}
 			if (page === 'social_broker' && action === 'claim') {
-				return json({ success: true, accounts: [{ id: '555', name: 'Mock Page', access_token: 'mock-fb-token-SECRET' }], expires_in: 0 });
+				return json({ success: true, accounts: [{ id: fbAccount, name: 'Mock Page', access_token: 'mock-fb-token-SECRET' }], expires_in: 0 });
 			}
 			return json({ success: false, error: 'mock: unknown' }, 404);
 		});
@@ -91,6 +96,7 @@ function broker() {
 
 async function scenario(browser, site) {
 	const c = checker(site.key);
+	calls.length = 0;
 	const docRoot = `D:/xampp/htdocs/${site.db}`;
 	const defines = [`${docRoot}/defines.php`, `${docRoot}/administrator/defines.php`];
 	const prefix = sql(site, "SHOW TABLES LIKE '%\\\\_uxstudio\\\\_instagram\\\\_meta'").split(/\r?\n/)[0].replace(/uxstudio_instagram_meta$/, '');
@@ -104,7 +110,7 @@ async function scenario(browser, site) {
 		return c.done();
 	}
 
-	const { ctx, issues } = await context(browser, { ignore: [/HTTP 422 .*instagram-feed/, /HTTP 40[03] .*oauth/, /status of (400|403|404|422|502)/, /instagram\.com|youtube|pinterest|facebook\.com|cdn\.mock/] });
+	const { ctx, issues } = await context(browser, { ignore: [/HTTP (409|422|500|502) .*instagram-feed/, /status of (409|500)/, /HTTP 40[03] .*oauth/, /status of (400|403|404|422|502)/, /instagram\.com|youtube|pinterest|facebook\.com|cdn\.mock/] });
 	const server = await broker();
 	try {
 		for (const f of defines) {
@@ -116,20 +122,38 @@ async function scenario(browser, site) {
 
 		// A refused sign-in.
 		deny = true;
-		await page.getByRole('button', { name: /Connect Instagram|Připojit Instagram/ }).click();
+		await page.getByRole('button', { name: /connect Instagram|Připojit( znovu)? Instagram|Instagram znovu/i }).click();
 		await page.getByText(/cancelled|zrušeno/).first().waitFor();
 		c.ok((await api(site, 'GET', 'instagram-feed/status')).data.connection.connected === false, 'refused sign-in connects nothing');
 
 		// A site connected by an earlier version keeps synchronising, without signing in again.
 		sql(site, `REPLACE INTO ${prefix}uxstudio_instagram_meta (name, value, updated_at) VALUES ('connection_id', '7', UTC_TIMESTAMP())`);
+		const media = `${prefix}uxstudio_instagram_media`;
+		await api(site, 'GET', 'instagram-feed/status'); // applies the migrations
+		sql(site, `INSERT INTO ${media} (instagram_id, source_key, media_type, media_url, thumbnail_url, permalink, media_timestamp, local_file, synced_at) SELECT CONCAT('text', seq), 'zz-text', 'TEXT', '', '', '', '2027-01-01 00:00:00', '', UTC_TIMESTAMP() FROM seq_1_to_120`);
+		profileFails = true;
 		const old = await api(site, 'POST', 'instagram-feed/sync');
+		profileFails = false;
 		let legacy = (await api(site, 'GET', 'instagram-feed/status')).data;
-		c.ok(old.ok && legacy.connection.mode === 'legacy' && legacy.cache.posts === 2 && legacy.cache.local_images === 2, `earlier connection still synchronises (${legacy.connection.mode}, ${legacy.cache.posts} posts) ${old.error?.message ?? ''}`);
+		c.ok(old.ok && legacy.connection.mode === 'legacy' && legacy.cache.posts === 122 && legacy.cache.local_images === 2, `earlier connection synchronises without its profile, text posts do not block the images (${legacy.connection.mode}, ${legacy.cache.posts} posts) ${old.error?.message ?? ''}`);
+
+		sql(site, `DELETE FROM ${media} WHERE source_key = 'zz-text'`);
+
+		// Storing the new token fails: the earlier connection must stay.
+		deny = false;
+		const sources = `${prefix}uxstudio_social_sources`;
+		sql(site, `CREATE TRIGGER sf_e2e_fail BEFORE INSERT ON ${sources} FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'e2e: cannot store'`);
+		await openStudio(page, site, '#/module?id=instagram-feed');
+		const claimed = page.waitForResponse((r) => r.url().includes('oauth%2Fclaim') || r.url().includes('oauth/claim'));
+		await page.getByRole('button', { name: /connect Instagram|Připojit( znovu)? Instagram|Instagram znovu/i }).click();
+		c.ok(!(await claimed).ok(), 'sign-in fails when the token cannot be stored');
+		sql(site, 'DROP TRIGGER sf_e2e_fail');
+		c.ok((await api(site, 'GET', 'instagram-feed/status')).data.connection.mode === 'legacy' && !calls.some((x) => x.action === 'disconnect'), 'the earlier connection is neither revoked nor forgotten');
 
 		// Instagram through the broker replaces it.
-		deny = false;
+		await page.goto('about:blank');
 		await openStudio(page, site, '#/module?id=instagram-feed');
-		await page.getByRole('button', { name: /Connect Instagram|Připojit Instagram/ }).click();
+		await page.getByRole('button', { name: /connect Instagram|Připojit( znovu)? Instagram|Instagram znovu/i }).click();
 		await page.getByText('@mock.studio').first().waitFor();
 		await page.waitForLoadState('networkidle');
 		let st = (await api(site, 'GET', 'instagram-feed/status')).data;
@@ -195,6 +219,25 @@ async function scenario(browser, site) {
 		c.ok(saved.length === 1 && saved[0].name === `${TAG} wall` && saved[0].config.theme === 'masonry', 'feed saved from the template');
 		const id = saved[0]?.id ?? 0;
 
+		const version = saved[0]?.version;
+		const renamed = await api(site, 'POST', `instagram-feed/feeds/${id}`, { name: `${TAG} renamed`, version });
+		c.ok(renamed.ok && renamed.data.config.theme === 'masonry', 'a new name alone keeps the settings');
+		const partial = await api(site, 'POST', `instagram-feed/feeds/${id}`, { config: { item_limit: 9 }, version: renamed.data?.version });
+		c.ok(partial.ok && partial.data.name === `${TAG} renamed` && partial.data.config.theme === 'masonry' && partial.data.config.item_limit === 9, 'part of the settings alone keeps the name and the rest');
+		c.ok((await api(site, 'POST', `instagram-feed/feeds/${id}`, { name: 'x', version })).status === 409, 'an outdated version is refused');
+		await page.locator('.uxs-igb__bar input').fill(`${TAG} draft`);
+		const isFeeds = (method) => (r) => r.request().method() === method && /instagram-feed(%2F|\/)feeds/.test(r.url());
+		const reloaded = page.waitForResponse(isFeeds('GET'));
+		await page.getByRole('button', { name: /Save feed|Uložit (feed|výpis)/ }).click();
+		await reloaded;
+		await page.getByText(/somebody else|někdo jiný/).first().waitFor();
+		await page.waitForTimeout(500);
+		c.ok((await page.locator('.uxs-igb__bar input').inputValue()) === `${TAG} draft`, 'the editor keeps what was written');
+		const stored = page.waitForResponse(isFeeds('POST'));
+		await page.getByRole('button', { name: /Save feed|Uložit (feed|výpis)/ }).click();
+		await stored;
+		c.ok((await api(site, 'GET', 'instagram-feed/feeds')).data.items[0].name === `${TAG} draft`, 'saving again stores the draft');
+
 		// Public page: the tags and the Joomla module.
 		const custom = `<p>{uxstudio_social id=${id}}</p><p>{uxstudio_instagram layout=grid count=5}</p><p>{uxstudio_social id=999999}</p>`;
 		const moduleRow = (title, name, content, params) => {
@@ -239,10 +282,75 @@ async function scenario(browser, site) {
 		c.ok(visitor.issues.length === 0, `no errors on the public page ${visitor.issues.slice(0, 3).join(' | ')}`);
 		await visitor.ctx.close();
 
+		const count = (where) => Number(sql(site, `SELECT COUNT(*) FROM ${media} WHERE ${where}`));
+		const status2 = async () => (await api(site, 'GET', 'instagram-feed/status')).data;
+		const cacheDir = `${docRoot}/media/uxstudio-social`;
+
+		// A full image cache is not the posts' fault and is reported.
+		const filler = `${cacheDir}/ig-${'0'.repeat(20)}.jpg`;
+		const fd = fs.openSync(filler, 'w');
+		fs.ftruncateSync(fd, 419430400);
+		fs.closeSync(fd);
+		sql(site, `UPDATE ${media} SET local_file = ''`);
+		await api(site, 'POST', 'instagram-feed/sync');
+		c.ok((await status2()).cache.full === true && count('dl_fail > 0') === 0, 'full cache reported, no post counted as failed');
+		c.ok(!fs.existsSync(filler), 'files nobody refers to are removed');
+		await api(site, 'POST', 'instagram-feed/sync');
+		const after = await status2();
+		c.ok(after.cache.full === false && after.cache.local_images > 0, 'images are stored again once there is room');
+
+		// The oldest post of a short source is gone once the network stops returning it.
+		fs.writeFileSync(fbOneFlag, '1');
+		await api(site, 'POST', 'instagram-feed/sync');
+		c.ok(count("source_key LIKE 'facebook-%'") === 1, 'a deleted oldest post leaves the cache');
+		fs.rmSync(fbOneFlag);
+		await api(site, 'POST', 'instagram-feed/sync');
+
+		// The lock belongs to whoever holds it.
+		const lockRow = () => sql(site, `SELECT value FROM ${prefix}uxstudio_instagram_meta WHERE name = 'sync_lock'`);
+		sql(site, `REPLACE INTO ${prefix}uxstudio_instagram_meta (name, value, updated_at) VALUES ('sync_lock', CONCAT(UNIX_TIMESTAMP(), ':other'), UTC_TIMESTAMP())`);
+		c.ok((await api(site, 'POST', 'instagram-feed/sync')).status === 409 && lockRow().endsWith(':other'), 'a running synchronisation is not interrupted');
+		sql(site, `DELETE FROM ${prefix}uxstudio_instagram_meta WHERE name = 'sync_lock'`);
+		sql(site, `UPDATE ${media} SET local_file = '' WHERE source_key LIKE 'pinterest-%'`);
+		fs.writeFileSync(duringFlag, "UPDATE #__uxstudio_instagram_meta SET value = CONCAT(UNIX_TIMESTAMP(), ':successor') WHERE name = 'sync_lock'");
+		await api(site, 'POST', 'instagram-feed/sync');
+		c.ok(!fs.existsSync(duringFlag) && lockRow().endsWith(':successor'), 'a run that lost its lock leaves the new one alone');
+		sql(site, `DELETE FROM ${prefix}uxstudio_instagram_meta WHERE name = 'sync_lock'`);
+
+		// The limit of sources: refused before anything is spent.
+		sql(site, `INSERT INTO ${sources} (source_key, network, generation, data, tokens, created_at) SELECT CONCAT('youtube-dummy', seq), 'youtube', 'x', '{}', '', UTC_TIMESTAMP() FROM seq_1_to_8`);
+		const brokerCalls = calls.length;
+		const tiktok = await api(site, 'POST', 'instagram-feed/sources/connect', { network: 'tiktok' });
+		c.ok(tiktok.status === 422 && /12/.test(tiktok.error?.message ?? '') && calls.length === brokerCalls, `sign-in over the limit is refused before it starts (${tiktok.error?.message})`);
+		fbAccount = '999';
+		const over = await page.evaluate(async () => {
+			const o = window.Joomla.getOptions('uxstudio');
+			const call = async (route, body) => {
+				const r = await fetch(`${o.apiUrl}&route=${route}`, { method: 'POST', headers: { 'X-CSRF-Token': o.csrf, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+				return { status: r.status, json: await r.json() };
+			};
+			const start = await call('instagram-feed/sources/connect', { network: 'facebook' });
+			const state = new URL(start.json.data.auth_url).searchParams.get('state');
+			return call('instagram-feed/oauth/claim', { state, ticket: 'a1'.repeat(32) });
+		});
+		fbAccount = '555';
+		c.ok(over.status === 422 && /12/.test(JSON.stringify(over.json)), `a new account over the limit says why (${over.status})`);
+		sql(site, `DELETE FROM ${sources} WHERE source_key LIKE 'youtube-dummy%'`);
+
+		// A source disconnected while its images are downloading leaves no file behind.
+		const pinKey = list.data.items.find((s) => s.network === 'pinterest').key;
+		const pinRow = sql(site, `SELECT local_file FROM ${media} WHERE source_key = '${pinKey}'`);
+		sql(site, `UPDATE ${media} SET local_file = '' WHERE source_key = '${pinKey}'`);
+		fs.writeFileSync(duringFlag, `DELETE FROM #__uxstudio_social_sources WHERE source_key = '${pinKey}'; DELETE FROM #__uxstudio_instagram_media WHERE source_key = '${pinKey}'`);
+		await api(site, 'POST', 'instagram-feed/sync');
+		c.ok(!fs.existsSync(duringFlag) && pinRow !== '' && !fs.existsSync(`${cacheDir}/${pinRow}`), 'no image left after a disconnect during the synchronisation');
+		c.ok((await api(site, 'POST', 'instagram-feed/sources', { network: 'pinterest', address: 'mockuser/board' })).ok, 'and the source can be added again');
+
 		// A revoked token keeps the cached posts and says so.
 		fs.writeFileSync(lostFlag, '1');
 		const lost = await api(site, 'POST', 'instagram-feed/sync');
 		fs.rmSync(lostFlag);
+		c.ok((await status2()).cache.last_sync.status === 'partial', 'one broken source gives a partial result, not a failed one');
 		st = (await api(site, 'GET', 'instagram-feed/status')).data;
 		c.ok(lost.ok && lost.data.errors.length === 1 && st.connection.lost && st.cache.posts === 8, `lost token: posts kept, warning set (${st.cache.posts})`);
 
@@ -261,7 +369,10 @@ async function scenario(browser, site) {
 		await api(site, 'POST', `instagram-feed/feeds/${id}/delete`);
 	} finally {
 		server.close();
-		fs.rmSync(lostFlag, { force: true });
+		for (const f of [lostFlag, duringFlag, fbOneFlag, `${docRoot}/media/uxstudio-social/ig-${'0'.repeat(20)}.jpg`]) fs.rmSync(f, { force: true });
+		sql(site, 'DROP TRIGGER IF EXISTS sf_e2e_fail');
+		sql(site, `DELETE FROM ${prefix}uxstudio_instagram_media WHERE source_key = 'zz-text'`);
+		sql(site, `DELETE FROM ${prefix}uxstudio_social_sources WHERE source_key LIKE 'youtube-dummy%'`);
 		sql(site, `DELETE FROM ${prefix}modules_menu WHERE moduleid IN (SELECT id FROM ${prefix}modules WHERE title LIKE '${TAG}%')`);
 		sql(site, `DELETE FROM ${prefix}modules WHERE title LIKE '${TAG}%'`);
 		for (const s of (await api(site, 'GET', 'instagram-feed/sources')).data?.items ?? []) {

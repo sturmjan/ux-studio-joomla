@@ -25,7 +25,8 @@ final class Accounts
 
     /**
      * @param array{type:string,ref:string} $source
-     * @return array{items:array<int,array<string,mixed>>,profile:array<string,mixed>}
+     * @return array{items:array<int,array<string,mixed>>,profile:array<string,mixed>,complete:bool} complete = items are
+     *         everything the account has
      * @throws ApiException
      */
     public function fetch(array $source, int $limit, string $token): array
@@ -77,7 +78,7 @@ final class Accounts
             ];
         }
 
-        return ['items' => $items, 'profile' => [
+        return ['items' => $items, 'complete' => empty($posts['paging']['next']), 'profile' => [
             'username'  => (string) ($info['name'] ?? ''),
             'name'      => (string) ($info['username'] ?? ''),
             'avatar'    => (string) ($info['picture']['data']['url'] ?? ''),
@@ -112,7 +113,7 @@ final class Accounts
             $cursor = $page['data']['cursor'] ?? null;
         } while (++$pages < 5 && !empty($page['data']['has_more']) && $cursor !== null && \count($items) < $limit && !empty($page['data']['videos']));
 
-        return ['items' => \array_slice($items, 0, $limit), 'profile' => [
+        return ['items' => \array_slice($items, 0, $limit), 'complete' => empty($page['data']['has_more']) && \count($items) <= $limit, 'profile' => [
             'username'  => (string) ($user['username'] ?? $user['display_name'] ?? ''),
             'name'      => (string) ($user['display_name'] ?? ''),
             'avatar'    => (string) ($user['avatar_url'] ?? ''),
@@ -170,7 +171,7 @@ final class Accounts
             $logo = (string) ($this->asset('images/', 'urn:li:image:' . $m[1], $token, $headers)['downloadUrl'] ?? '');
         }
 
-        return ['items' => $items, 'profile' => [
+        return ['items' => $items, 'complete' => \count((array) ($posts['elements'] ?? [])) < min(100, $limit), 'profile' => [
             'username' => (string) ($info['localizedName'] ?? $vanity),
             'name'     => '',
             'avatar'   => $logo,

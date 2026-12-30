@@ -154,6 +154,7 @@ final class Module extends BaseModule
                 'posts'        => $store->count(),
                 'hidden'       => $store->count(true),
                 'local_images' => $store->countWithLocalFile(),
+                'full'         => $store->getMeta('cache_full') === '1',
                 'last_sync'    => [
                     'at'      => $store->getMeta('last_sync_at'),
                     'status'  => $store->getMeta('last_sync_status'),
@@ -162,7 +163,7 @@ final class Module extends BaseModule
             ],
             'has_sources'  => $service->hasSources(),
             'youtube_key'  => (string) $ctx->setting('youtube_api_key', '') !== '',
-            'can_admin'    => (bool) $r->user()->authorise('core.admin'),
+            'can_admin'    => (bool) $r->user()->authorise('core.admin', 'com_uxstudio'),
             'tag'          => '{uxstudio_instagram}',
             'image_dir'    => ImageCache::DIR,
             'store_images' => (bool) $ctx->setting('store_images', true),
@@ -290,12 +291,19 @@ final class Module extends BaseModule
             throw new ApiException($this->ctx()->t('UXS_INSTAGRAM_FEED_ERR_TOO_MANY_FEEDS', FeedStore::MAX), 422, 'too_many');
         }
 
-        return $this->saveFeed($r, null);
+        [$name, $config] = $this->feedValues($r, null);
+
+        return (array) $this->feeds()->get($this->feeds()->save(null, $name, $config));
     }
 
     public function updateFeed(ApiRequest $r): array
     {
-        return $this->saveFeed($r, $this->requireFeed($r));
+        $id = $this->requireFeed($r)['id'];
+        if (!$this->feeds()->update($id, $r->string('version'), fn (array $feed): array => $this->feedValues($r, $feed))) {
+            throw new ApiException($this->ctx()->t('UXS_INSTAGRAM_FEED_ERR_FEED_CHANGED'), 409, 'conflict');
+        }
+
+        return (array) $this->feeds()->get($id);
     }
 
     public function deleteFeed(ApiRequest $r): array
@@ -313,29 +321,29 @@ final class Module extends BaseModule
     }
 
     /**
-     * The custom script runs on the public site: only a Super User level (core.admin) may change it, everybody else keeps
-     * what is stored.
+     * Name and configuration to store. What a request leaves out keeps its stored value. The custom script runs on the
+     * public site: only a Super User level (core.admin) may change it, everybody else keeps what is stored.
      *
-     * @param array{id:int,name:string,config:array<string,mixed>}|null $feed
+     * @param array{name:string,config:array<string,mixed>}|null $feed the stored feed, null for a new one
+     * @return array{0:string,1:array<string,mixed>}
      */
-    private function saveFeed(ApiRequest $r, ?array $feed): array
+    private function feedValues(ApiRequest $r, ?array $feed): array
     {
-        $name   = mb_substr(trim(strip_tags($r->string('name'))), 0, 120);
+        $name   = $r->input('name') === null && $feed ? $feed['name'] : mb_substr(trim(strip_tags($r->string('name'))), 0, 120);
         $input  = $r->input('config');
-        $config = FeedRenderer::normalize(\is_array($input) ? $input : []);
-        if (!$r->user()->authorise('core.admin')) {
+        $config = FeedRenderer::normalize((\is_array($input) ? $input : []) + ($feed['config'] ?? []));
+        if (!$r->user()->authorise('core.admin', 'com_uxstudio')) {
             $config['custom_js'] = $feed['config']['custom_js'] ?? '';
         }
-        $id = $this->feeds()->save($feed['id'] ?? null, $name !== '' ? $name : $this->ctx()->t('UXS_INSTAGRAM_FEED_FEED_NAME'), $config);
 
-        return (array) $this->feeds()->get($id);
+        return [$name !== '' ? $name : $this->ctx()->t('UXS_INSTAGRAM_FEED_FEED_NAME'), $config];
     }
 
     public function preview(ApiRequest $r): array
     {
         $input  = $r->input('config');
         $config = FeedRenderer::normalize(\is_array($input) ? $input : []);
-        if (!$r->user()->authorise('core.admin')) {
+        if (!$r->user()->authorise('core.admin', 'com_uxstudio')) {
             $config['custom_js'] = '';
         }
 
@@ -347,7 +355,7 @@ final class Module extends BaseModule
             . '<script src="' . htmlspecialchars($this->ctx()->assetUrl('feed.js'), ENT_QUOTES, 'UTF-8') . '"></script>'
             . ($feed['js'] !== '' ? '<script>' . $feed['js'] . '</script>' : '') . '</body></html>';
 
-        return ['html' => $html, 'sample' => $feed['sample'], 'can_script' => (bool) $r->user()->authorise('core.admin')];
+        return ['html' => $html, 'sample' => $feed['sample'], 'can_script' => (bool) $r->user()->authorise('core.admin', 'com_uxstudio')];
     }
 
     // ---------------------------------------------------------------- scheduler / widget
@@ -366,13 +374,19 @@ final class Module extends BaseModule
         if (!$store->hasSources()) {
             return 'skipped (database update pending)';
         }
-        if (!$ctx->setting('auto_sync', true) || !$this->service()->hasSources()) {
+        try {
+            $connected = $ctx->setting('auto_sync', true) && $this->service()->hasSources();
+        } catch (\Throwable $e) {
+            return 'error: ' . $e->getMessage();
+        }
+        if (!$connected) {
             return 'skipped (auto sync off or no account connected)';
         }
         $hours = self::INTERVAL_HOURS[(string) $ctx->setting('sync_interval', '6h')] ?? 6;
         $last  = strtotime($store->getMeta('last_sync_at') . ' UTC');
-        // A failed run is retried at the next hourly tick, a successful one waits for the interval.
-        if ($last && $store->getMeta('last_sync_status') === 'ok' && time() - $last < $hours * 3600 - 300) {
+        // A run that failed altogether or ran out of time is retried at the next hourly tick. One where some sources
+        // answered ('partial') waits for the interval like a successful one: a broken source must not make all of them hourly.
+        if ($last && \in_array($store->getMeta('last_sync_status'), ['ok', 'partial'], true) && time() - $last < $hours * 3600 - 300) {
             return 'skipped (synchronised recently)';
         }
         try {
@@ -383,7 +397,12 @@ final class Module extends BaseModule
             return 'error: ' . $e->getMessage();
         }
 
-        return $res['new'] . ' new, ' . $res['updated'] . ' updated, ' . $res['removed'] . ' removed, ' . $res['images'] . ' images';
+        $text = $res['new'] . ' new, ' . $res['updated'] . ' updated, ' . $res['removed'] . ' removed, ' . $res['images'] . ' images';
+        foreach ($res['errors'] as $error) {
+            $text .= '; ' . $error['source'] . ': ' . $error['message'];
+        }
+
+        return mb_substr($text, 0, 500);
     }
 
     public function dashboardWidget(): ?array

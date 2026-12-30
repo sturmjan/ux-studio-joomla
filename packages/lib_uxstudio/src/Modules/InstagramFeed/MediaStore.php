@@ -60,8 +60,10 @@ final class MediaStore
 
     /**
      * Atomic lock: the primary key of the meta table decides who gets it. A lock older than $ttl seconds is stale and taken over.
+     *
+     * @return string the owner's mark for releaseLock(), '' when somebody else holds the lock
      */
-    public function acquireLock(string $name, int $ttl): bool
+    public function acquireLock(string $name, int $ttl): string
     {
         $db  = $this->db;
         $cut = time() - $ttl;
@@ -71,7 +73,7 @@ final class MediaStore
                 ->bind(':n', $name)->bind(':c', $cut, ParameterType::INTEGER)
         )->execute();
 
-        $val = (string) time();
+        $val = time() . ':' . bin2hex(random_bytes(8));
         $now = Factory::getDate()->toSql();
         try {
             $db->setQuery(
@@ -80,10 +82,20 @@ final class MediaStore
                     ->bind(':n', $name)->bind(':v', $val)->bind(':u', $now)
             )->execute();
         } catch (\Throwable $e) {
-            return false; // duplicate key = somebody else holds it
+            return ''; // duplicate key = somebody else holds it
         }
 
-        return true;
+        return $val;
+    }
+
+    /** Releases the lock only for its owner: a run that outlived the lock must not free the lock of its successor. */
+    public function releaseLock(string $name, string $owner): void
+    {
+        $db = $this->db;
+        $db->setQuery(
+            $db->createQuery()->delete($db->quoteName(self::META))->where($db->quoteName('name') . ' = :n')->where($db->quoteName('value') . ' = :v')
+                ->bind(':n', $name)->bind(':v', $owner)
+        )->execute();
     }
 
     /** Reads a value and removes it; only one of two concurrent callers gets it. */
@@ -214,13 +226,16 @@ final class MediaStore
         return \is_array($row) ? $this->format($row) : null;
     }
 
-    public function setLocalFile(int $id, string $file): void
+    /** @return bool false when the post was removed meanwhile (the file then belongs to nobody) */
+    public function setLocalFile(int $id, string $file): bool
     {
         $db = $this->db;
         $db->setQuery(
             $db->createQuery()->update($db->quoteName(self::MEDIA))->set($db->quoteName('local_file') . ' = :f')->set($db->quoteName('dl_fail') . ' = 0')
                 ->where($db->quoteName('id') . ' = :i')->bind(':f', $file)->bind(':i', $id, ParameterType::INTEGER)
         )->execute();
+
+        return $this->get($id) !== null;
     }
 
     public function setHidden(int $id, bool $hidden): void
@@ -332,7 +347,7 @@ final class MediaStore
     }
 
     /**
-     * Posts that still lack a local copy of the image. Posts whose download failed $maxFail times are left out (they are
+     * Posts that have an image address but no local copy yet (see Item::imageUrl()). Posts whose download failed $maxFail times are left out (they are
      * given another chance by resetDownloadFailures()), the others with fewer failures come first.
      *
      * @return array<int,array<string,mixed>>
@@ -343,6 +358,8 @@ final class MediaStore
         $rows = $db->setQuery(
             $db->createQuery()->select('*')->from($db->quoteName(self::MEDIA))->where($db->quoteName('local_file') . " = ''")
                 ->where($db->quoteName('dl_fail') . ' < :m')->bind(':m', $maxFail, ParameterType::INTEGER)
+                // Text posts would otherwise fill the whole window and block the queue for good.
+                ->where('(' . $db->quoteName('thumbnail_url') . " <> '' OR (" . $db->quoteName('media_type') . " <> 'VIDEO' AND " . $db->quoteName('media_url') . " <> ''))")
                 ->order($db->quoteName('dl_fail') . ' ASC, ' . $db->quoteName('media_timestamp') . ' DESC'),
             0,
             max(1, $limit)

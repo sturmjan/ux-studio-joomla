@@ -220,7 +220,6 @@
 	"The Instagram access was revoked or has expired. Connect the account again.": "Přístup k Instagramu byl odvolán nebo vypršel. Připojte účet znovu.",
 	"connected the earlier way (reconnect to use the new sign-in)": "připojeno starším způsobem (novým přihlášením účet připojte znovu)",
 	"No Instagram account is connected yet. Sign in with a business or creator account through UX1 Network app; no Meta app of your own is needed.": "Zatím není připojený žádný účet na Instagramu. Přihlaste se firemním nebo tvůrčím účtem přes UX1 Network app, vlastní aplikaci Meta nepotřebujete.",
-	"Disconnect the Instagram account? Its cached posts and images are deleted and the site forgets the access.": "Odpojit účet na Instagramu? Jeho uložené příspěvky a obrázky se smažou a web přístup zapomene.",
 	"Synchronisation": "Synchronizace",
 	"Create a feed on the Feeds tab and put {tag} into an article or a Custom module, or enter the feed ID in the module \"UX1 Studio - Instagram\".": "Vytvořte výpis na záložce Výpisy a vložte {tag} do článku nebo do modulu Vlastní obsah, případně zadejte ID výpisu v modulu „UX1 Studio - Instagram“.",
 	"Without a saved feed, {tag} and the module show the simple Instagram grid set up in the settings. The tag accepts layout (grid, carousel), count, columns, columns_tablet, columns_mobile, gap, show_caption, show_likes, show_follow and hashtags.": "Bez uloženého výpisu zobrazí značka {tag} a modul jednoduchou mřížku Instagramu podle nastavení. Značka přijímá layout (grid, carousel), count, columns, columns_tablet, columns_mobile, gap, show_caption, show_likes, show_follow a hashtags.",
@@ -262,5 +261,8 @@
 	"Company news": "Firemní novinky",
 	"Choose a template to start with": "Vyberte šablonu, se kterou začít",
 	"Single posts can be hidden on the Posts tab.": "Jednotlivé příspěvky lze skrýt na záložce Příspěvky.",
-	"Social network": "Sociální síť"
+	"Social network": "Sociální síť",
+	"Disconnect the Instagram account? Its cached posts and images are deleted and the site forgets the access. Image copies made by earlier versions in images/uxstudio-instagram stay.": "Odpojit instagramový účet? Jeho uložené příspěvky a obrázky se smažou a web přístup zapomene. Kopie obrázků, které dřívější verze uložily do images/uxstudio-instagram, zůstanou.",
+	"The image cache is full, so new images are not stored. Remove a source to free space.": "Úložiště obrázků je plné, takže se nové obrázky neukládají. Místo uvolníte odebráním zdroje.",
+	"{n} accounts were not added: the limit of connected sources is reached.": "Nepřidané účty: {n}. Je dosaženo limitu připojených zdrojů."
 }

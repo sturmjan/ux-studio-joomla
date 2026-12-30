@@ -16,6 +16,10 @@ use Ux1\UxStudio\Core\ApiException;
  */
 final class PublicFeeds
 {
+    /** Entries the public feeds return at most; a feed that long may have cut older ones off. */
+    private const YOUTUBE_FEED   = 15;
+    private const PINTEREST_FEED = 25;
+
     private const AGENT = 'Mozilla/5.0 (compatible; UX1Studio feed)';
 
     /** @param \Closure(string):string $t translator of UXS_INSTAGRAM_FEED_<key> */
@@ -59,7 +63,7 @@ final class PublicFeeds
 
     /**
      * @param array{type:string,kind:string,ref:string} $source
-     * @return array{items:array<int,array<string,mixed>>,profile:array<string,mixed>,ref:string,kind:string}
+     * @return array{items:array<int,array<string,mixed>>,profile:array<string,mixed>,ref:string,kind:string,complete:bool} complete = items are everything the source has
      * @throws ApiException
      */
     public function fetch(array $source, int $limit, string $apiKey = ''): array
@@ -126,7 +130,9 @@ final class PublicFeeds
             $profile['avatar'] = html_entity_decode($m[1]);
         }
 
-        return ['items' => $items, 'profile' => $profile, 'ref' => $ref, 'kind' => $kind];
+        $all = \count($xml->entry);
+
+        return ['items' => $items, 'profile' => $profile, 'ref' => $ref, 'kind' => $kind, 'complete' => $all < self::YOUTUBE_FEED && $all <= $limit];
     }
 
     /** @param array<string,mixed> $numbers @return array<string,mixed> */
@@ -191,8 +197,9 @@ final class PublicFeeds
             ];
         }
 
-        $ids = [];
-        foreach ((array) ($this->api('playlistItems', ['part' => 'contentDetails', 'playlistId' => $uploads, 'maxResults' => (string) min(50, $limit)], $key)['items'] ?? []) as $entry) {
+        $ids  = [];
+        $list = $this->api('playlistItems', ['part' => 'contentDetails', 'playlistId' => $uploads, 'maxResults' => (string) min(50, $limit)], $key);
+        foreach ((array) ($list['items'] ?? []) as $entry) {
             $ids[] = preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($entry['contentDetails']['videoId'] ?? ''));
         }
         $items = [];
@@ -212,7 +219,7 @@ final class PublicFeeds
             }
         }
 
-        return ['items' => $items, 'profile' => $profile, 'ref' => $ref, 'kind' => $kind];
+        return ['items' => $items, 'profile' => $profile, 'ref' => $ref, 'kind' => $kind, 'complete' => empty($list['nextPageToken'])];
     }
 
     /** @param array<string,string> $query @return array<string,mixed> */
@@ -263,7 +270,10 @@ final class PublicFeeds
             }
         }
 
+        $all = \count($xml->channel->item);
+
         return [
+            'complete' => $all < self::PINTEREST_FEED && $all <= $limit,
             'items'   => $items,
             'profile' => ['username' => (string) $xml->channel->title, 'name' => '', 'url' => 'https://www.pinterest.com/' . $ref . '/'],
             'ref'     => $ref,

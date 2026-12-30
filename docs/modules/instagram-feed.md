@@ -12,7 +12,9 @@ Příspěvky se ukládají do databáze a obrázky kopírují na server, takže 
 | Facebook, TikTok, LinkedIn | přihlášení přes `social_broker` | stránka / účet / firemní stránka |
 | YouTube, Pinterest | jen veřejná adresa | RSS; YouTube s vlastním klíčem Data API v3 (volitelné) |
 
-Nejvýše 12 zdrojů, 200 příspěvků na zdroj, 50 uložených výpisů.
+Nejvýše 12 zdrojů, 200 příspěvků na zdroj, 50 uložených výpisů. Při plném limitu jde jen obnovit dřív připojený účet.
+Úprava uloženého výpisu (`POST feeds/{id}`) vyžaduje `version` z poslední načtené podoby (jinak 409); vynechaný název nebo
+část nastavení zůstane, jak je.
 
 **Starší instalace:** účet připojený dřív přes `connection_id` (CA `instagram_api`, `CaSource`) se synchronizuje dál beze změny.
 Novým přihlášením se nahradí (staré připojení se v CA zruší) a příspěvky zůstanou, pokud jde o stejný účet.
@@ -41,7 +43,9 @@ Instagram se obnovuje v posledních 14 dnech platnosti, TikTok a LinkedIn přes 
 
 ## Plánovač
 `instagram-feed.sync` (hodinová, respektuje interval). Zdroj, který selže, si nechá obsah a ostatní pokračují. Jeden společný rozpočet
-stahování obrázků (40 na běh, 8 MB na soubor, 400 MB celkem).
+stahování obrázků (40 na běh, 8 MB na soubor, 400 MB celkem); plné úložiště hlásí administrace.
+Výsledek `partial` (některý zdroj selhal) respektuje interval, `incomplete` (na některé nezbyl čas) a `error` (selhalo vše)
+se zkusí znovu za hodinu. Nejdřív jdou zdroje nejdéle nesynchronizované.
 
 ## Co musí umět UX1 Network app
 - Větev `feature/joomla-sites` (párování typu `joomla`; `main` dnes přijímá jen `wordpress` a `generic`).

@@ -220,7 +220,6 @@
 	"The Instagram access was revoked or has expired. Connect the account again.": "The Instagram access was revoked or has expired. Connect the account again.",
 	"connected the earlier way (reconnect to use the new sign-in)": "connected the earlier way (reconnect to use the new sign-in)",
 	"No Instagram account is connected yet. Sign in with a business or creator account through UX1 Network app; no Meta app of your own is needed.": "No Instagram account is connected yet. Sign in with a business or creator account through UX1 Network app; no Meta app of your own is needed.",
-	"Disconnect the Instagram account? Its cached posts and images are deleted and the site forgets the access.": "Disconnect the Instagram account? Its cached posts and images are deleted and the site forgets the access.",
 	"Synchronisation": "Synchronisation",
 	"Create a feed on the Feeds tab and put {tag} into an article or a Custom module, or enter the feed ID in the module \"UX1 Studio - Instagram\".": "Create a feed on the Feeds tab and put {tag} into an article or a Custom module, or enter the feed ID in the module \"UX1 Studio - Instagram\".",
 	"Without a saved feed, {tag} and the module show the simple Instagram grid set up in the settings. The tag accepts layout (grid, carousel), count, columns, columns_tablet, columns_mobile, gap, show_caption, show_likes, show_follow and hashtags.": "Without a saved feed, {tag} and the module show the simple Instagram grid set up in the settings. The tag accepts layout (grid, carousel), count, columns, columns_tablet, columns_mobile, gap, show_caption, show_likes, show_follow and hashtags.",
@@ -261,5 +260,8 @@
 	"Short videos": "Short videos",
 	"Company news": "Company news",
 	"Choose a template to start with": "Choose a template to start with",
-	"Social network": "Social network"
+	"Social network": "Social network",
+	"Disconnect the Instagram account? Its cached posts and images are deleted and the site forgets the access. Image copies made by earlier versions in images/uxstudio-instagram stay.": "Disconnect the Instagram account? Its cached posts and images are deleted and the site forgets the access. Image copies made by earlier versions in images/uxstudio-instagram stay.",
+	"The image cache is full, so new images are not stored. Remove a source to free space.": "The image cache is full, so new images are not stored. Remove a source to free space.",
+	"{n} accounts were not added: the limit of connected sources is reached.": "{n} accounts were not added: the limit of connected sources is reached."
 }

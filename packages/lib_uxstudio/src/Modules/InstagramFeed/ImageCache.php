@@ -37,8 +37,16 @@ final class ImageCache
 
     private ?int $total = null;
 
-    public function __construct(private Net $net)
+    private bool $full = false;
+
+    public function __construct(private Net $net, private int $maxTotal = self::MAX_TOTAL)
     {
+    }
+
+    /** True when an image was turned down because the cache reached its size limit. */
+    public function isFull(): bool
+    {
+        return $this->full;
     }
 
     public static function dir(): string
@@ -86,7 +94,7 @@ final class ImageCache
 
     /**
      * Downloads $url and stores it under a name derived from $key. Returns the file name, '' when the image could not be
-     * fetched, is not an image or the budget is used up.
+     * fetched, is not an image, the budget is used up or the cache is full (see isFull()).
      */
     public function store(string $key, string $url): string
     {
@@ -94,7 +102,9 @@ final class ImageCache
             return '';
         }
         $this->total ??= array_sum(array_map(static fn (string $f): int => (int) @filesize($f), glob(self::dir() . '/ig-*') ?: []));
-        if ($this->total >= self::MAX_TOTAL) {
+        if ($this->total >= $this->maxTotal) {
+            $this->full = true;
+
             return '';
         }
         --$this->left;

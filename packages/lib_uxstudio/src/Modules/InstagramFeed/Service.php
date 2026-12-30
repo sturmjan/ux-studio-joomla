@@ -158,6 +158,7 @@ final class Service
     /** Starts a sign-in: remembers a one-time state bound to this administrator session, returns the address to open. */
     public function authorize(string $network, int $userId): string
     {
+        $this->assertRoom($network);
         $state = bin2hex(random_bytes(16));
         $this->media->deleteMetaOlder('st_', Factory::getDate('@' . (time() - self::STATE_TTL))->toSql());
         $this->media->setMeta(self::stateName($state), (string) json_encode(['user' => $userId, 'session' => $this->sessionHash(), 'network' => $network, 'at' => time()]));
@@ -182,7 +183,7 @@ final class Service
      * Finishes a sign-in with what the broker appended to the return address. The state works once and only for the
      * session that started it.
      *
-     * @return array{network:string,accounts:int}
+     * @return array{network:string,accounts:int,over_limit:int}
      * @throws ApiException
      */
     public function claim(string $state, string $ticket, string $error, int $userId): array
@@ -193,7 +194,13 @@ final class Service
         $name    = self::stateName($state);
         $pending = json_decode($this->media->getMeta($name), true);
         if (!\is_array($pending) || (int) ($pending['user'] ?? 0) !== $userId || !hash_equals((string) ($pending['session'] ?? ''), $this->sessionHash())
-            || time() - (int) ($pending['at'] ?? 0) > self::STATE_TTL || $this->media->takeMeta($name) === '') {
+            || time() - (int) ($pending['at'] ?? 0) > self::STATE_TTL) {
+            throw $this->error('ERR_STATE', 403, 'invalid_state');
+        }
+        if ($error === '') {
+            $this->assertRoom((string) $pending['network']); // the ticket works once: not spent when nothing can be added
+        }
+        if ($this->media->takeMeta($name) === '') {
             throw $this->error('ERR_STATE', 403, 'invalid_state');
         }
         if ($error !== '') {
@@ -204,7 +211,30 @@ final class Service
         }
         $network = (string) $pending['network'];
 
-        return ['network' => $network, 'accounts' => $network === 'instagram' ? $this->claimInstagram($ticket) : $this->claimSocial($network, $ticket)];
+        [$added, $over] = $network === 'instagram' ? [$this->claimInstagram($ticket), 0] : $this->claimSocial($network, $ticket);
+
+        return ['network' => $network, 'accounts' => $added, 'over_limit' => $over];
+    }
+
+    /** Sources that count towards the limit, the Instagram connection of an earlier version included. */
+    private function sourceCount(array $rows): int
+    {
+        return \count($rows) + (!isset($rows['instagram']) && $this->legacyConnectionId() > 0 ? 1 : 0);
+    }
+
+    /** Refuses a sign-in that could not add anything: the limit is reached and there is nothing of this network to renew. */
+    private function assertRoom(string $network): void
+    {
+        $rows = $this->sources->all();
+        if ($this->sourceCount($rows) < self::MAX_SOURCES || ($network === 'instagram' && $this->legacyConnectionId() > 0)) {
+            return;
+        }
+        foreach ($rows as $row) {
+            if ($row['type'] === $network) {
+                return;
+            }
+        }
+        throw $this->error('ERR_TOO_MANY', 422, 'too_many', self::MAX_SOURCES);
     }
 
     private function claimInstagram(string $ticket): int
@@ -220,11 +250,7 @@ final class Service
         $legacy   = $this->legacyConnectionId();
         $previous = (string) ($current['username'] ?? $this->media->getJson('profile')['username'] ?? '');
 
-        if ($legacy > 0) {
-            $this->revokeLegacy($legacy);
-        }
-        // '0' also hides a connection_id left in the settings; a running synchronisation of the old connection stops here.
-        $this->media->setMeta('connection_id', '0');
+        // The new token is stored before the old connection is let go: if storing fails, the site stays connected.
         $this->sources->put('instagram', 'instagram', [
             'kind'         => 'broker',
             'ref'          => preg_replace('/[^0-9]/', '', (string) ($answer['ig_user_id'] ?? '')),
@@ -233,6 +259,11 @@ final class Service
             'expires_at'   => $expires > 0 ? time() + $expires : 0,
             'refreshed_at' => time(),
         ], $token);
+        if ($legacy > 0) {
+            $this->revokeLegacy($legacy);
+        }
+        // '0' also hides a connection_id left in the settings; a running synchronisation of the old connection stops here.
+        $this->media->setMeta('connection_id', '0');
 
         if (strcasecmp($previous, (string) $profile['username']) !== 0) {
             // Another account: its posts must not mix with the new ones.
@@ -247,13 +278,16 @@ final class Service
         return 1;
     }
 
-    private function claimSocial(string $network, string $ticket): int
+    /** @return array{0:int,1:int} accounts connected, accounts left out because of the limit */
+    private function claimSocial(string $network, string $ticket): array
     {
         $answer   = (new Broker($this->ctx))->call('social_broker', 'claim', ['network' => $network, 'ticket' => $ticket]);
         $existing = $this->sources->all();
         $expires  = (int) ($answer['expires_in'] ?? 0);
         $refresh  = \is_string($answer['refresh_token'] ?? null) ? $answer['refresh_token'] : '';
+        $count    = $this->sourceCount($existing);
         $added    = 0;
+        $over     = 0;
 
         foreach (\array_slice((array) ($answer['accounts'] ?? []), 0, self::MAX_SOURCES) as $account) {
             if (!\is_array($account)) {
@@ -265,10 +299,14 @@ final class Service
                 continue;
             }
             $key = SourceStore::key($network, $ref);
-            if (!isset($existing[$key]) && \count($existing) >= self::MAX_SOURCES) {
-                break;
+            if (!isset($existing[$key])) {
+                if ($count >= self::MAX_SOURCES) {
+                    ++$over; // the accounts connected before, further down the list, are still renewed
+                    continue;
+                }
+                ++$count;
+                $existing[$key] = true;
             }
-            $existing[$key] = true;
             $this->sources->put($key, $network, [
                 'kind'       => 'account',
                 'ref'        => $ref,
@@ -279,10 +317,10 @@ final class Service
             ++$added;
         }
         if ($added === 0) {
-            throw $this->error('ERR_NO_ACCOUNT', 400, 'sign_in');
+            throw $over > 0 ? $this->error('ERR_TOO_MANY', 422, 'too_many', self::MAX_SOURCES) : $this->error('ERR_NO_ACCOUNT', 400, 'sign_in');
         }
 
-        return $added;
+        return [$added, $over];
     }
 
     private static function stateName(string $state): string
@@ -316,10 +354,10 @@ final class Service
         if ($parsed === null) {
             throw $this->error('ERR_ADDRESS', 422, 'invalid_address');
         }
-        $this->lock();
+        $lock = $this->lock();
         try {
             $all = $this->sources->all();
-            if (\count($all) >= self::MAX_SOURCES) {
+            if ($this->sourceCount($all) >= self::MAX_SOURCES) {
                 throw $this->error('ERR_TOO_MANY', 422, 'too_many', self::MAX_SOURCES);
             }
             $key = SourceStore::key($network, $parsed['ref']);
@@ -334,6 +372,7 @@ final class Service
                 $this->syncSource($key, $source, $images, $deadline);
                 if ($this->ctx->setting('store_images', true)) {
                     (new Syncer($this->media))->downloadMissing($images, $deadline);
+                    $this->noteCache($images);
                 }
                 // A handle turned into its channel id: the same channel may have been added by its address.
                 $ref = (string) ($this->sources->get($key)['ref'] ?? '');
@@ -345,7 +384,7 @@ final class Service
                 throw $e instanceof ApiException ? $e : new ApiException(mb_substr($e->getMessage(), 0, 250), 502, 'network', $e);
             }
         } finally {
-            $this->media->deleteMeta('sync_lock');
+            $this->finish($lock);
         }
 
         return $key;
@@ -425,13 +464,14 @@ final class Service
         if (!$this->hasSources()) {
             throw $this->error('ERR_NO_CONNECTION', 424, 'no_connection');
         }
-        $this->lock();
+        $lock = $this->lock();
         @set_time_limit(self::BUDGET + 60);
 
         $deadline = time() + self::BUDGET;
-        $total    = ['fetched' => 0, 'new' => 0, 'updated' => 0, 'removed' => 0, 'skipped' => 0, 'images' => 0, 'errors' => []];
+        $run      = null;
+        $images   = null;
+        $copied   = 0;
         $failure  = null;
-        $done     = 0;
         $this->media->setMeta('last_sync_at', Factory::getDate()->toSql());
         try {
             $images = new ImageCache($this->net);
@@ -439,51 +479,75 @@ final class Service
             if (!isset($all['instagram']) && $this->legacyConnectionId() > 0) {
                 $all = ['instagram' => ['type' => 'instagram', 'kind' => 'legacy']] + $all;
             }
-            foreach ($all as $key => $source) {
-                if (time() >= $deadline) {
-                    break;
-                }
-                try {
-                    $stats = $this->syncSource((string) $key, $source, $images, $deadline);
-                    foreach (['fetched', 'new', 'updated', 'removed', 'skipped'] as $name) {
-                        $total[$name] += $stats[$name];
-                    }
-                    ++$done;
-                } catch (\Throwable $e) {
-                    $failure ??= $e;
-                    $total['errors'][] = ['source' => (string) $key, 'message' => mb_substr($e->getMessage(), 0, 250)];
-                }
-            }
+            $run = Syncer::each(
+                $all,
+                $deadline,
+                fn (string $key, array $source): array => $this->syncSource($key, $source, $images, $deadline),
+                $this->ctx->t('UXS_INSTAGRAM_FEED_ERR_SKIPPED')
+            );
             if ($this->ctx->setting('store_images', true)) {
-                $total['images'] = (new Syncer($this->media))->downloadMissing($images, $deadline);
+                $copied = (new Syncer($this->media))->downloadMissing($images, $deadline);
             }
-            $this->prune();
+            $this->noteCache($images);
         } catch (\Throwable $e) {
-            $failure ??= $e;
-            $done = 0;
+            $failure = $e;
         } finally {
-            $this->media->deleteMeta('sync_lock');
+            $this->finish($lock);
         }
 
-        if ($failure !== null && $done === 0) {
+        if ($failure === null && $run['done'] === 0) {
+            $failure = $run['failure'];
+        }
+        if ($failure !== null) {
             $this->media->setMeta('last_sync_status', 'error');
             $this->media->setMeta('last_sync_message', mb_substr($failure->getMessage(), 0, 250));
             throw $failure;
         }
+        $total   = $run['totals'] + ['images' => $copied, 'errors' => $run['errors']];
         $message = $total['new'] . ' new, ' . $total['updated'] . ' updated, ' . $total['removed'] . ' removed, ' . $total['images'] . ' images';
         foreach ($total['errors'] as $error) {
             $message .= '; ' . $error['source'] . ': ' . $error['message'];
         }
-        $this->media->setMeta('last_sync_status', $total['errors'] ? 'error' : 'ok');
+        $this->media->setMeta('last_sync_status', $run['skipped'] > 0 ? 'incomplete' : ($total['errors'] ? 'partial' : 'ok'));
         $this->media->setMeta('last_sync_message', mb_substr($message, 0, 250));
 
         return $total;
     }
 
-    private function lock(): void
+    /** @return string owner's mark of the synchronisation lock */
+    private function lock(): string
     {
-        if (!$this->media->acquireLock('sync_lock', self::LOCK_TTL)) {
+        $owner = $this->media->acquireLock('sync_lock', self::LOCK_TTL);
+        if ($owner === '') {
             throw $this->error('ERR_BUSY', 409, 'busy');
+        }
+
+        return $owner;
+    }
+
+    /**
+     * Ends work done under the lock, whether it succeeded or not: removes files nobody refers to (an account disconnected
+     * meanwhile leaves some behind) and releases the lock. Cleaning up never replaces the result of the work.
+     */
+    private function finish(string $lock): void
+    {
+        try {
+            if ($this->media->getMeta('sync_lock') === $lock) {
+                $this->prune();
+            }
+        } catch (\Throwable $e) {
+            // The next run tries again.
+        } finally {
+            $this->media->releaseLock('sync_lock', $lock);
+        }
+    }
+
+    private function noteCache(ImageCache $images): void
+    {
+        if ($images->isFull()) {
+            $this->media->setMeta('cache_full', '1');
+        } else {
+            $this->media->deleteMeta('cache_full');
         }
     }
 
@@ -549,8 +613,10 @@ final class Service
         $data['synced_at'] = Factory::getDate()->toSql();
 
         $stats = ['fetched' => 0, 'new' => 0, 'updated' => 0, 'removed' => 0];
-        $this->sources->ifCurrent($key, $generation, function () use ($key, $rows, &$stats): void {
-            $applied = (new Syncer($this->media))->apply($key, $rows, false);
+        // Only a complete answer may remove posts older than its oldest one.
+        $complete = $result['complete'] && \count($rows) === \count($result['items']);
+        $this->sources->ifCurrent($key, $generation, function () use ($key, $rows, $complete, &$stats): void {
+            $applied = (new Syncer($this->media))->apply($key, $rows, $complete);
             $stats   = array_intersect_key($applied, $stats);
         });
         $this->sources->save($key, $generation, $data);
@@ -644,7 +710,15 @@ final class Service
                 $client = $this->instagramClient($source);
             }
             // The profile first: a lost token fails here, before anything is touched.
-            $raw  = $client->profile(true);
+            try {
+                $raw = $client->profile(true);
+            } catch (\Throwable $e) {
+                // The earlier connection may refuse the profile and still hand out the posts.
+                if (!$legacy || ($e instanceof ApiException && $e->errorCode() === 'connection_lost')) {
+                    throw $e;
+                }
+                $raw = null;
+            }
             $data = Syncer::instagramRows($client->media($limit));
         } catch (\Throwable $e) {
             if ($e instanceof ApiException && $e->errorCode() === 'connection_lost') {
@@ -655,16 +729,21 @@ final class Service
             throw $e;
         }
 
-        $profile           = Syncer::cleanProfile($raw);
-        $previous          = $this->media->getJson('profile');
-        $profile['avatar_file'] = (string) ($previous['avatar_file'] ?? '');
-        $profile['avatar_at']   = (int) ($previous['avatar_at'] ?? 0);
-        $profile           = $this->pictures('instagram', $profile, ['avatar' => $raw['profile_picture_url'] ?? ''], $images);
-        unset($profile['banner']);
+        $previous = $this->media->getJson('profile');
+        $profile  = null; // null = not read this time, the stored one stays
+        if ($raw !== null) {
+            $profile                = Syncer::cleanProfile($raw);
+            $profile['avatar_file'] = (string) ($previous['avatar_file'] ?? '');
+            $profile['avatar_at']   = (int) ($previous['avatar_at'] ?? 0);
+            $profile                = $this->pictures('instagram', $profile, ['avatar' => $raw['profile_picture_url'] ?? ''], $images);
+            unset($profile['banner']);
+        }
 
         $stats = ['fetched' => 0, 'new' => 0, 'updated' => 0, 'removed' => 0];
         $write = function () use ($data, $profile, $limit, &$stats): void {
-            $this->media->setMeta('profile', (string) json_encode($profile, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            if ($profile !== null) {
+                $this->media->setMeta('profile', (string) json_encode($profile, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            }
             $applied = (new Syncer($this->media))->apply('instagram', $data['rows'], $data['raw'] < $limit);
             $stats   = array_intersect_key($applied, $stats);
         };
@@ -679,7 +758,7 @@ final class Service
             if ($written) {
                 $current = (array) $this->sources->get('instagram');
                 $this->sources->save('instagram', (string) $source['generation'], [
-                    'username' => $profile['username'] !== '' ? $profile['username'] : ($current['username'] ?? ''),
+                    'username' => ($profile['username'] ?? '') !== '' ? $profile['username'] : ($current['username'] ?? ''),
                     'synced_at' => Factory::getDate()->toSql(),
                 ] + $current);
             }

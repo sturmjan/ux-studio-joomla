@@ -27,7 +27,8 @@ final class SourceStore
     }
 
     /**
-     * Every source without its tokens. Empty before the migration ran.
+     * Every source without its tokens. Empty before the migration ran; any other failure to read is thrown, it must not look
+     * like "nothing connected".
      *
      * @return array<string,array<string,mixed>>
      */
@@ -40,6 +41,10 @@ final class SourceStore
                     ->order($db->quoteName('created_at') . ', ' . $db->quoteName('source_key'))
             )->loadAssocList() ?: [];
         } catch (\Throwable $e) {
+            if (\in_array($db->replacePrefix(self::TABLE), $db->getTableList(), true)) {
+                throw $e;
+            }
+
             return [];
         }
         $out = [];

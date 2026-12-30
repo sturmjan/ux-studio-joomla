@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Camera, Eye, EyeOff, Pencil, Plus, RefreshCw, Trash2, Unplug } from 'lucide-react';
-import { api, queryClient, type ModuleInfo } from '../../app/api';
+import { api, ApiError, queryClient, type ModuleInfo } from '../../app/api';
 import { createT, formatDate } from '../../app/i18n';
 import { navigate } from '../../app/route';
 import { SettingsPanel } from '../../app/SettingsForm';
@@ -31,6 +31,7 @@ interface Status {
 		posts: number;
 		hidden: number;
 		local_images: number;
+		full: boolean;
 		last_sync: { at: string; status: string; message: string };
 	};
 	has_sources: boolean;
@@ -78,6 +79,7 @@ type Feed = {
 	id: number;
 	name: string;
 	created_at: string;
+	version: string;
 	config: FeedConfig;
 };
 
@@ -174,7 +176,7 @@ function SourcesTab( { status }: { status: Status } ): JSX.Element {
 						disabled={ disconnect.isPending }
 						onClick={ () =>
 							void confirm( {
-								message: t( 'Disconnect the Instagram account? Its cached posts and images are deleted and the site forgets the access.' ),
+								message: t( 'Disconnect the Instagram account? Its cached posts and images are deleted and the site forgets the access. Image copies made by earlier versions in images/uxstudio-instagram stay.' ),
 								danger: true,
 								confirmLabel: t( 'Disconnect' ),
 							} ).then( ( ok ) => ok && disconnect.mutate() )
@@ -207,9 +209,14 @@ function SourcesTab( { status }: { status: Status } ): JSX.Element {
 					<span className="uxs-card__num">{ status.cache.local_images }</span>
 				</div>
 			</div>
+			{ status.cache.full ? (
+				<div className="uxs-notice uxs-notice--error" role="alert">
+					{ t( 'The image cache is full, so new images are not stored. Remove a source to free space.' ) }
+				</div>
+			) : null }
 			<p className="uxs-muted">
 				{ last.at
-					? t( 'Last synchronisation: {when} ({result}).', { when: formatDate( last.at ), result: last.status === 'ok' ? last.message : last.message || t( 'failed' ) } )
+					? t( 'Last synchronisation: {when} ({result}).', { when: formatDate( last.at ), result: last.status !== 'error' ? last.message : last.message || t( 'failed' ) } )
 					: t( 'Not synchronised yet.' ) }
 			</p>
 
@@ -310,14 +317,26 @@ function FeedsTab( { canAdmin }: { canAdmin: boolean } ): JSX.Element {
 	const refresh = (): void => void queryClient.invalidateQueries( { queryKey: [ 'instagram-feed', 'feeds' ] } );
 
 	const save = useMutation( {
-		mutationFn: ( v: { id: number | null; name: string; config: FeedConfig } ) =>
-			api.post< Feed >( v.id ? `instagram-feed/feeds/${ v.id }` : 'instagram-feed/feeds', { name: v.name, config: v.config } ),
+		mutationFn: ( v: { id: number | null; version: string; name: string; config: FeedConfig } ) =>
+			api.post< Feed >( v.id ? `instagram-feed/feeds/${ v.id }` : 'instagram-feed/feeds', { name: v.name, config: v.config, version: v.version } ),
 		onSuccess: ( feed ) => {
 			setEditing( feed );
 			pushToast( 'success', t( 'Feed saved.' ) );
 			refresh();
 		},
-		onError: ( e: Error ) => pushToast( 'error', e.message ),
+		onError: ( e: Error, v ) => {
+			pushToast( 'error', e.message );
+			if ( e instanceof ApiError && e.status === 409 && v.id ) {
+				// The editor keeps what is written in it; only the version moves on, so that saving again overwrites.
+				void api.get< { items: Feed[] } >( 'instagram-feed/feeds' ).then( ( r ) => {
+					const current = r.items.find( ( f ) => f.id === v.id );
+					if ( current ) {
+						setEditing( current );
+					}
+					refresh();
+				} );
+			}
+		},
 	} );
 	const remove = useMutation( {
 		mutationFn: ( id: number ) => api.post( `instagram-feed/feeds/${ id }/delete` ),
@@ -345,7 +364,7 @@ function FeedsTab( { canAdmin }: { canAdmin: boolean } ): JSX.Element {
 				pending={ save.isPending }
 				error={ save.error }
 				onCancel={ () => setEditing( null ) }
-				onSubmit={ ( name, config ) => save.mutate( { id: feed?.id ?? null, name, config } ) }
+				onSubmit={ ( name, config ) => save.mutate( { id: feed?.id ?? null, version: feed?.version ?? '', name, config } ) }
 			/>
 		);
 	}
@@ -408,9 +427,12 @@ export default function Page( { module }: { module: ModuleInfo } ): JSX.Element 
 		}
 		window.history.replaceState( null, '', url.toString() );
 		void api
-			.post< { network: string; accounts: number } >( 'instagram-feed/oauth/claim', { state, ticket, error } )
+			.post< { network: string; accounts: number; over_limit: number } >( 'instagram-feed/oauth/claim', { state, ticket, error } )
 			.then( async ( r ) => {
 				pushToast( 'success', t( '{network} is connected. Downloading the posts…', { network: NETWORKS[ r.network ] ?? r.network } ) );
+				if ( r.over_limit > 0 ) {
+					pushToast( 'error', t( '{n} accounts were not added: the limit of connected sources is reached.', { n: r.over_limit } ) );
+				}
 				await api.post( 'instagram-feed/sync' );
 			} )
 			.catch( ( e: Error ) => pushToast( 'error', e.message ) )

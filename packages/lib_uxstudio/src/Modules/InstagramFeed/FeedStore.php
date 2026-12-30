@@ -18,7 +18,7 @@ final class FeedStore
     {
     }
 
-    /** @return array<int,array{id:int,name:string,created_at:string,config:array<string,mixed>}> newest first */
+    /** @return array<int,array{id:int,name:string,created_at:string,version:string,config:array<string,mixed>}> newest first */
     public function all(): array
     {
         $db = $this->db;
@@ -28,7 +28,7 @@ final class FeedStore
         )->loadAssocList() ?: []);
     }
 
-    /** @return array{id:int,name:string,created_at:string,config:array<string,mixed>}|null */
+    /** @return array{id:int,name:string,created_at:string,version:string,config:array<string,mixed>}|null */
     public function get(int $id): ?array
     {
         $db  = $this->db;
@@ -58,10 +58,42 @@ final class FeedStore
         return $id;
     }
 
+    /**
+     * Changes a feed only if it is still the version the editor started from.
+     *
+     * @param callable(array<string,mixed>):array{0:string,1:array<string,mixed>} $change stored feed => [name, config]
+     * @return bool false = somebody else saved (or deleted) it meanwhile
+     */
+    public function update(int $id, string $version, callable $change): bool
+    {
+        $db = $this->db;
+        $db->transactionStart();
+        try {
+            $row  = $db->setQuery('SELECT * FROM ' . $db->quoteName(self::TABLE) . ' WHERE ' . $db->quoteName('id') . ' = ' . $id . ' FOR UPDATE')->loadAssoc();
+            $same = \is_array($row) && hash_equals(self::version($row), $version);
+            if ($same) {
+                [$name, $config] = $change(self::row($row));
+                $this->save($id, $name, $config);
+            }
+            $db->transactionCommit();
+
+            return $same;
+        } catch (\Throwable $e) {
+            $db->transactionRollback();
+            throw $e;
+        }
+    }
+
     public function delete(int $id): void
     {
         $db = $this->db;
         $db->setQuery($db->createQuery()->delete($db->quoteName(self::TABLE))->where($db->quoteName('id') . ' = :i')->bind(':i', $id, ParameterType::INTEGER))->execute();
+    }
+
+    /** @param array<string,mixed> $row */
+    private static function version(array $row): string
+    {
+        return substr(sha1($row['name'] . "\0" . $row['config']), 0, 16);
     }
 
     /** @param array<string,mixed> $row */
@@ -73,6 +105,7 @@ final class FeedStore
             'id'         => (int) $row['id'],
             'name'       => (string) $row['name'],
             'created_at' => (string) $row['created_at'],
+            'version'    => self::version($row),
             'config'     => FeedRenderer::normalize(\is_array($config) ? $config : []),
         ];
     }
