@@ -84,8 +84,9 @@ Postup práce: každou oblast staví Sonnet agent, kontroluje Opus (bezpečnost,
 - [x] Formuláře: pole hodnocení, NPS a posuvník - ověřeno na J5
 - [x] Formuláře: statistiky, živý náhled, zpět/znovu, průvodce novým formulářem - ověřeno na J5
 - [x] Formuláře: obě chyby z WP 0.40.0 - jedna příloha projde (J5); poškozený skript tu nemá obdobu, pro jistotu `method="post"`
-- [ ] Ověřit formuláře na J6 (`node tests/e2e/forms-parity.mjs j6`)
-- [ ] Ověřit SEO přepínač na J6 a autora ručně zapsaného v metadatech článku
+- [x] Formuláře na J6: `node tests/e2e/forms-parity.mjs j6` bez chyby
+- [x] SEO přepínač na J6 v obou polohách
+- [ ] Ověřit, že autor ručně zapsaný v metadatech článku zůstává
 - [ ] Uzavření a statistiky se zapnutou page cache Joomly
 - [ ] Současné odeslání na formulář s limitem (zámek) pod souběhem
 - [ ] `npm run typecheck`: 3 starší chyby v `admin-app/src/app/App.tsx`
