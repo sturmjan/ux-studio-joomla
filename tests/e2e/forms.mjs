@@ -215,16 +215,12 @@ async function runSite(browser, site) {
 
 		// ---------------------------------------------------------------- 2. build the form
 		await page.getByRole('button', { name: 'New form' }).click();
-		await page.getByRole('button', { name: 'Back to forms' }).waitFor();
+		await page.getByRole('button', { name: /^Blank form/ }).click();
+		await page.getByRole('tab', { name: 'Fields', exact: true }).waitFor();
 		const saveBtn = page.getByRole('button', { name: 'Save', exact: true });
 		c.ok(await saveBtn.isDisabled(), 'Save is disabled while the form name is empty');
 		await rowOf(page, 'Form name').locator('input').fill(title);
 		c.ok(await saveBtn.isEnabled(), 'Save enabled once the form has a name');
-		// A new form starts with a starter set (name, e-mail, message, consent); remove it to get the empty state.
-		c.ok((await page.locator('table.uxs-table tbody tr').count()) === 4, 'new form starts with 4 starter fields');
-		while ((await page.locator('table.uxs-table tbody tr td.is-empty').count()) === 0) {
-			await page.locator('table.uxs-table tbody tr').first().getByRole('button', { name: 'Delete' }).click();
-		}
 		c.ok(await page.getByText('No fields yet.').isVisible(), 'empty fields state shown');
 
 		// Saving without a single input field is a server-side validation error.
@@ -361,7 +357,8 @@ async function runSite(browser, site) {
 
 		// ---------------------------------------------------------------- 2b. editor robustness: double click, nonsense values, server errors, keyboard, mobile
 		await page.getByRole('button', { name: 'New form' }).click();
-		await page.getByRole('button', { name: 'Back to forms' }).waitFor();
+		await page.getByRole('button', { name: /^Contact form/ }).click();
+		await page.getByRole('tab', { name: 'Fields', exact: true }).waitFor();
 		await rowOf(page, 'Form name').locator('input').fill(dblTitle);
 		await saveBtn.dblclick();
 		c.ok(await seesText(page, /Form saved\./), 'double-click on Save of a new form saves');
@@ -832,7 +829,8 @@ async function runSite(browser, site) {
 			const cs = JSON.parse(fs.readFileSync(`${ROOT}admin-app/src/modules/forms/i18n/cs.json`, 'utf8'));
 			const leaks = async (label) => {
 				const text = await csPage.locator('#uxs-root').innerText();
-				const bad = Object.keys(cs).filter((k) => k.length > 5 && /[a-z]{3}/.test(k) && text.includes(k) && cs[k] !== k);
+				// 'Message' is also the stored label of a field created from a template in the English session.
+				const bad = Object.keys(cs).filter((k) => k.length > 5 && k !== 'Message' && /[a-z]{3}/.test(k) && text.includes(k) && cs[k] !== k);
 				c.ok(bad.length === 0, `cs-CZ ${label}: no untranslated strings${bad.length ? ' -> ' + bad.slice(0, 5).join(' | ') : ''}`);
 			};
 			c.ok(/Formuláře/.test(await csPage.locator('#uxs-root').innerText()), 'cs-CZ administration uses Czech texts');

@@ -197,7 +197,7 @@
 	"The minimum length cannot be greater than the maximum.": "Minimální délka nemůže být větší než maximální.",
 	"The minimum value cannot be greater than the maximum.": "Minimální hodnota nemůže být větší než maximální.",
 	"The visitor has to fill this field": "Návštěvník musí pole vyplnit",
-	"Then choose how to start. Without a name the name of the template is used.": "Pak zvolte, jak začít. Bez názvu se použije název šablony.",
+	"Then choose how to start. A template also fills in the name if you leave it empty.": "Pak zvolte, jak začít. Šablona doplní i název, když ho necháte prázdný.",
 	"This form is closed.": "Formulář je uzavřený.",
 	"Topic": "Téma",
 	"Type": "Typ",

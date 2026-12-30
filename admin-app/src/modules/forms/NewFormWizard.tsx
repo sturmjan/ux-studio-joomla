@@ -28,11 +28,11 @@ export function NewFormWizard( { onCreate, onBack }: { onCreate: ( form: NewForm
 				<div className="uxs-form__row">
 					<label htmlFor="uxs-new-form-title">{ t( 'Form name' ) }</label>
 					<input id="uxs-new-form-title" type="text" value={ title } maxLength={ 190 } placeholder={ t( 'e.g. Contact form' ) } onChange={ ( e ) => setTitle( e.target.value ) } />
-					<p className="uxs-form__help">{ t( 'Then choose how to start. Without a name the name of the template is used.' ) }</p>
+					<p className="uxs-form__help">{ t( 'Then choose how to start. A template also fills in the name if you leave it empty.' ) }</p>
 				</div>
 			</div>
 			<div className="uxs-cards">
-				<button type="button" className="uxs-card uxs-fb-start" onClick={ () => create( t( 'New form' ), [], {} ) }>
+				<button type="button" className="uxs-card uxs-fb-start" onClick={ () => create( '', [], {} ) }>
 					<FilePlus2 size={ 18 } aria-hidden="true" />
 					<strong>{ t( 'Blank form' ) }</strong>
 					<span className="uxs-muted">{ t( 'Start from scratch and add the fields yourself.' ) }</span>
