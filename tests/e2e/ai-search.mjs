@@ -22,7 +22,8 @@ function api(site, method, route, body) {
 	return JSON.parse(out.slice(out.indexOf('{')));
 }
 
-const resetLimit = (site) => sql(site, 'DELETE FROM jos_uxstudio_ratelimit');
+// Rate limit buckets, the short cache of found ids and the time budget.
+const resetLimit = (site) => sql(site, "DELETE FROM jos_uxstudio_ratelimit; DELETE FROM jos_uxstudio_store WHERE module='ai-search'");
 const endpoint = (site, route, params) => `${site.url}/index.php?option=com_uxstudio&task=public.dispatch&format=json&route=ai-search/${route}&${new URLSearchParams(params)}`;
 async function call(site, route, params) {
 	const res = await fetch(endpoint(site, route, params));
@@ -186,12 +187,82 @@ async function cacheAndLanguages(site, c) {
 		const cs = await call(site, 'search', { q: 'fialkomat', uxslang: 'cs-CZ' });
 		c.ok(en.status === 200 && !titles(en.html).includes('Fialkomat cesky') && titles(en.html).length === 3, `multilingual: another language is left out (${en.status})`);
 		c.ok(titles(cs.html).includes('Fialkomat cesky') && cs.html.includes('Počet výsledků'), 'multilingual: the requested language with its texts');
+		const links = (html) => [...html.matchAll(/<a href="([^"]+)"/g)].map((x) => x[1]);
+		c.ok(links(cs.html).length > 0 && links(cs.html).every((h) => h.includes('/cs/')) && links(en.html).every((h) => h.includes('/en/')), `multilingual: links in the requested language (${links(cs.html)[0]})`);
+		const csSuggest = await call(site, 'suggest', { q: 'fialkomat', uxslang: 'cs-CZ' });
+		c.ok(/class="uxs-suggest__all" role="option" href="[^"]*\/cs\//.test(csSuggest.html), 'multilingual: the results link too');
 		const bogus = await call(site, 'search', { q: 'fialkomat', uxslang: '../../x' });
 		c.ok(bogus.status === 200 && !titles(bogus.html).includes('Fialkomat cesky'), 'an unknown language falls back');
 	} finally {
 		sql(site, `UPDATE jos_extensions SET enabled=${Number(filter)} WHERE type='plugin' AND folder='system' AND element='languagefilter'`);
 		if (published === '') sql(site, "DELETE FROM jos_languages WHERE lang_code='cs-CZ' AND title='Czech uxsais'");
 		else sql(site, `UPDATE jos_languages SET published=${Number(published)} WHERE lang_code='cs-CZ'`);
+	}
+}
+
+/** Findings of the review: plugins, hidden text in the order, caches, budget, robots. */
+async function review(site, menu, c) {
+	const pageUrl = `${site.url}/index.php/uxsais-results`;
+	const get = async (query) => (await fetch(`${pageUrl}?${query}`)).text();
+	const block = (html) => html.slice(html.indexOf('class="uxs-results '), html.indexOf('{uxssearch}'));
+
+	// 1: a query or a title must not be run by content plugins.
+	resetLimit(site);
+	const injected = block(await get(`q=${encodeURIComponent('{loadmodule mod_login} x@example.com [y]')}`));
+	c.ok(injected.length > 0 && !/mod-login|name="password"|<joomla-hidden-mail/.test(injected) && injected.includes('&#123;loadmodule mod_login&#125;') && injected.includes('x&#64;example.com'), 'content plugins leave the query alone');
+	const titled = block(await get('q=plugintitul'));
+	c.ok(titled.includes('&#123;loadmodule mod_login&#125;') && !/mod-login|name="password"/.test(titled), 'content plugins leave titles alone');
+
+	// 2: q of any request switches the cache off (HEAD goes the same way as GET).
+	resetLimit(site);
+	c.ok((await fetch(`${pageUrl}?q=fialkomat`, { method: 'HEAD' })).status === 200, 'HEAD with q works');
+
+	// 4: hidden text must not move an article up.
+	const order = titles((await call(site, 'search', { q: 'poradnik tajneslovo' })).html);
+	c.ok(order.join('|') === 'Novejsi clanek|Starsi clanek', `ties are ordered by date, not by hidden text (${order.join('|')})`);
+
+	// 5: budget spent => a message instead of a search; cached searches still answer.
+	resetLimit(site);
+	await call(site, 'search', { q: 'fialkomat' });
+	const minute = Math.floor(Date.now() / 60000);
+	for (const m of [minute, minute + 1]) {
+		sql(site, `REPLACE INTO jos_uxstudio_store (module, k, v, expires_at) VALUES ('ai-search', 'ms:${m}', '999999', UNIX_TIMESTAMP() + 120)`);
+	}
+	const busy = await call(site, 'search', { q: 'pumps' });
+	c.ok(busy.html.includes('Too many searches'), 'over the time budget a new search is refused');
+	c.ok(titles((await call(site, 'search', { q: 'fialkomat' })).html).length === 4, 'a cached search still answers');
+	// A cached search must not bring back an article that was hidden meanwhile.
+	sql(site, "UPDATE jos_content SET state=0 WHERE alias='uxsais-body'");
+	c.ok(titles((await call(site, 'search', { q: 'fialkomat' })).html).length === 3, 'cached ids are checked for visibility again');
+	sql(site, "UPDATE jos_content SET state=1 WHERE alias='uxsais-body'");
+	resetLimit(site);
+
+	// 7: the robots value of the menu item must not win.
+	sql(site, `UPDATE jos_menu SET params='{"robots":"index, follow"}' WHERE id=${menu}`);
+	c.ok((await get('q=fialkomat')).match(/name="robots" content="([^"]*)"/)?.[1] === 'noindex, follow', 'noindex beats the menu item');
+	sql(site, `UPDATE jos_menu SET params='{}' WHERE id=${menu}`);
+
+	// 3: Page Cache keeps other pages, never a search (nor its limit message).
+	const state = sql(site, "SELECT enabled FROM jos_extensions WHERE type='plugin' AND folder='system' AND element='cache'");
+	const title = sql(site, "SELECT title FROM jos_content WHERE alias='uxsais-designs'");
+	try {
+		sql(site, "UPDATE jos_extensions SET enabled=1 WHERE type='plugin' AND folder='system' AND element='cache'");
+		execFileSync(PHP, [`D:/xampp/htdocs/${site.db}/cli/joomla.php`, 'cache:clean'], { stdio: 'ignore' });
+	} catch {}
+	try {
+		const designs = async () => (await fetch(`${site.url}/index.php/uxsais-designs`)).text();
+		await designs();
+		sql(site, "UPDATE jos_content SET title='Uxsais changed' WHERE alias='uxsais-designs'");
+		c.ok(!(await designs()).includes('Uxsais changed'), 'page cache is on for ordinary pages');
+		sql(site, `REPLACE INTO jos_uxstudio_store (module, k, v, expires_at) VALUES ('ai-search', 'ms:${Math.floor(Date.now() / 60000)}', '999999', UNIX_TIMESTAMP() + 120), ('ai-search', 'ms:${Math.floor(Date.now() / 60000) + 1}', '999999', UNIX_TIMESTAMP() + 120)`);
+		c.ok((await get('q=bezky')).includes('Too many searches'), 'the page shows the busy message');
+		resetLimit(site);
+		c.ok((await get('q=bezky')).includes('Půjčovna'), 'and the page cache has not kept it');
+	} finally {
+		sql(site, `UPDATE jos_extensions SET enabled=${Number(state)} WHERE type='plugin' AND folder='system' AND element='cache'`);
+		sql(site, `UPDATE jos_content SET title='${title}' WHERE alias='uxsais-designs'`);
+		fs.rmSync(`D:/xampp/htdocs/${site.db}/cache/page`, { recursive: true, force: true });
+		resetLimit(site);
 	}
 }
 
@@ -208,6 +279,7 @@ for (const site of sitesFromArgv()) {
 		const { menu } = JSON.parse(fixture(site, 'setup'));
 		api(site, 'POST', 'core/settings/ai-search', { results_menu_id: String(menu), replace_finder: true, popular_searches: 'fialkomat, bezky' });
 		await endpoints(site, c);
+		await review(site, menu, c);
 		issues = await front(browser, site, menu, c);
 		await cacheAndLanguages(site, c);
 		api(site, 'POST', 'core/modules/ai-search', { enabled: false });

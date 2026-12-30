@@ -23,6 +23,15 @@ final class Renderer
     /** @var array<string,array<string,mixed>> one search per query and request */
     private array $memo = [];
 
+    private bool $busy = false;
+
+    /** Seconds the found article ids are kept. */
+    private const CACHE_TTL = 60;
+
+    /** Milliseconds per minute all visitors together may spend on uncached searches, and what one books up front. */
+    private const BUDGET_MS  = 30000;
+    private const RESERVE_MS = 500;
+
     public function __construct(private ModuleContext $ctx, private Language $language, private Site $site)
     {
     }
@@ -37,8 +46,22 @@ final class Renderer
         return PublicText::escape($s);
     }
 
+    /**
+     * Content plugins run over the page after this module: {loadmodule ...} in a query or a title must stay text and
+     * e-mail cloaking must not rewrite attributes. Entities mean the same to the browser.
+     */
+    private static function inert(string $html): string
+    {
+        return strtr($html, ['{' => '&#123;', '}' => '&#125;', '[' => '&#91;', ']' => '&#93;', '@' => '&#64;']);
+    }
+
     /** @param array{design?:string,placeholder?:string,live?:bool,value?:string} $atts */
     public function field(array $atts = []): string
+    {
+        return self::inert($this->fieldMarkup($atts));
+    }
+
+    private function fieldMarkup(array $atts): string
     {
         $this->assets();
         $n      = ++self::$instance . '-' . bin2hex(random_bytes(3));
@@ -49,7 +72,7 @@ final class Renderer
         $ph     = $ph === '' ? $this->t('UXS_AI_SEARCH_PLACEHOLDER_DEFAULT') : $ph;
 
         // The field of a results block searches on its own page, any other field on the results page.
-        $base   = $live ? $this->site->currentUrl() : $this->site->resultsUrl();
+        $base   = $live ? $this->site->currentUrl() : $this->site->resultsUrl('', $this->language->getTag());
         $hidden = '';
         parse_str((string) parse_url($base, PHP_URL_QUERY), $args);
         foreach ($args as $k => $v) {
@@ -118,32 +141,56 @@ final class Renderer
     {
         $out = '';
         foreach ($this->popular() as $term) {
-            $out .= '<a class="uxs-chip" href="' . self::e($this->site->resultsUrl($term)) . '">' . self::e($term) . '</a>';
+            $out .= '<a class="uxs-chip" href="' . self::e($this->site->resultsUrl($term, $this->language->getTag())) . '">' . self::e($term) . '</a>';
         }
 
         return $out === '' ? '' : '<p class="uxs-popular"><span class="uxs-popular__label">' . self::e($this->t('UXS_AI_SEARCH_POPULAR')) . ':</span>' . $out . '</p>';
     }
 
-    /** Null when the search failed (logged). @return array{items:array<int,array<string,mixed>>,more:bool}|null */
-    private function run(string $q, int $limit = SearchService::MAX_ITEMS): ?array
+    /** Null when the search failed (logged) or too many are running. @return array{items:array<int,array<string,mixed>>,more:bool}|null */
+    private function run(string $q, int $limit = SearchService::MAX_ITEMS, bool $suggest = false): ?array
     {
-        $key = $limit . ':' . $q;
+        $key = ($suggest ? 's' : 'r') . $limit . ':' . $q;
         if (isset($this->memo[$key])) {
             return $this->memo[$key];
         }
         try {
-            $service = new SearchService(
-                $this->ctx->db(),
-                $this->site->filterLanguage($this->language->getTag()),
-                QueryPlanner::parseSynonyms((string) $this->ctx->setting('synonyms', ''))
-            );
+            $language = $this->site->filterLanguage($this->language->getTag());
+            $synonyms = (string) $this->ctx->setting('synonyms', '');
+            $service  = new SearchService($this->ctx->db(), $language, QueryPlanner::parseSynonyms($synonyms));
+            $store    = $this->ctx->store();
+            $slot     = 'q:' . hash('sha256', (string) json_encode([$key, $language, $synonyms]));
+            $cached   = $store->get($slot);
+            if (\is_array($cached) && isset($cached['ids'], $cached['more'])) {
+                return $this->memo[$key] = ['items' => $service->load($q, (array) $cached['ids'], $suggest), 'more' => (bool) $cached['more']];
+            }
+            // Booked before the search, so that parallel requests see each other; corrected to the real time afterwards.
+            $budget = 'ms:' . intdiv(time(), 60);
+            if ($store->increment($budget, self::RESERVE_MS, 120) > self::BUDGET_MS) {
+                $store->increment($budget, -self::RESERVE_MS);
+                $this->busy = true;
 
-            return $this->memo[$key] = $service->search($q, $limit);
+                return null;
+            }
+            $start = hrtime(true);
+            try {
+                $found = $suggest ? $service->suggest($q, $limit) : $service->search($q, $limit);
+            } finally {
+                $store->increment($budget, intdiv(hrtime(true) - $start, 1000000) - self::RESERVE_MS);
+            }
+            $store->set($slot, ['ids' => $found['ids'], 'more' => $found['more']], self::CACHE_TTL);
+
+            return $this->memo[$key] = $found;
         } catch (\Throwable $e) {
             Log::add('ai-search: ' . $e->getMessage(), Log::ERROR, 'uxstudio');
 
             return null;
         }
+    }
+
+    private function failure(): string
+    {
+        return $this->t($this->busy ? 'UXS_AI_SEARCH_TOO_MANY' : 'UXS_AI_SEARCH_ERROR');
     }
 
     /** Dropdown HTML and number of suggestions. @return array{html:string,count:int} */
@@ -153,12 +200,12 @@ final class Renderer
             return ['html' => '', 'count' => 0];
         }
         $limit = max(1, min(12, (int) $this->ctx->setting('suggest_limit', 6)));
-        $found = $this->run($q, $limit);
+        $found = $this->run($q, $limit, true);
         if ($found === null) {
-            return ['html' => '<div class="uxs-suggest__empty">' . self::e($this->t('UXS_AI_SEARCH_ERROR')) . '</div>', 'count' => 0];
+            return ['html' => '<div class="uxs-suggest__empty">' . self::e($this->failure()) . '</div>', 'count' => 0];
         }
         $items = $found['items'];
-        $all   = self::e($this->site->resultsUrl($q));
+        $all   = self::e($this->site->resultsUrl($q, $this->language->getTag()));
         if (!$items) {
             return ['html' => '<div class="uxs-suggest__empty">' . self::e($this->t('UXS_AI_SEARCH_NOTHING_FOR', $q)) . '</div>', 'count' => 0];
         }
@@ -186,16 +233,16 @@ final class Renderer
     {
         $q      = PublicText::cleanQuery($atts['q'] ?? '');
         $layout = Module::layout((string) ($atts['layout'] ?? ''), (string) $this->ctx->setting('results_layout', 'list'));
-        $field  = $this->field(['design' => $atts['design'] ?? '', 'live' => true, 'value' => $q]);
+        $field  = $this->fieldMarkup(['design' => $atts['design'] ?? '', 'live' => true, 'value' => $q]);
         // The page runs the same search as the endpoint, so it shares its limit.
         $body = mb_strlen($q) >= 2 && $this->site->limited()
             ? '<p class="uxs-results__hint">' . self::e($this->t('UXS_AI_SEARCH_TOO_MANY')) . '</p>'
             : $this->resultsBody($q, 1, (int) ($atts['category'] ?? 0), $layout);
 
-        return '<div class="uxs-results uxs-results--' . $layout . '" data-uxs-results data-layout="' . $layout . '">'
+        return self::inert('<div class="uxs-results uxs-results--' . $layout . '" data-uxs-results data-layout="' . $layout . '">'
             . '<div class="uxs-results__field">' . $field . '</div>'
             . '<div class="uxs-results__body" aria-live="polite">' . $body . '</div>'
-            . '</div>';
+            . '</div>');
     }
 
     /** Summary, category chips, items and "show more". $category is a category id (0 = all). */
@@ -206,7 +253,7 @@ final class Renderer
         }
         $found = $this->run($q);
         if ($found === null) {
-            return '<p class="uxs-results__hint">' . self::e($this->t('UXS_AI_SEARCH_ERROR')) . '</p>';
+            return '<p class="uxs-results__hint">' . self::e($this->failure()) . '</p>';
         }
 
         $all        = $found['items'];
@@ -265,7 +312,9 @@ final class Renderer
 
     private function url(array $item): string
     {
-        return Route::link('site', RouteHelper::getArticleRoute($item['id'] . ':' . $item['alias'], (int) $item['catid'], (string) $item['language']), false);
+        return Route::link('site', RouteHelper::getArticleRoute($item['id'] . ':' . $item['alias'], (int) $item['catid'],
+            // The language of the request, not of this endpoint, decides the address of articles for all languages.
+            $item['language'] === '*' ? $this->language->getTag() : (string) $item['language']), false);
     }
 
     /** Intro image of the article: local file or http(s) address, '' otherwise. */

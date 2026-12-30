@@ -31,4 +31,12 @@ $ok(T::cleanQuery("  <b>a</b>\n\0 b ") === 'a b', 'query is plain text');
 $ok(T::highlight('<a> (x)', '(x) <a') === '<mark>&lt;a</mark>&gt; <mark>(x)</mark>', 'highlight escapes and takes regex characters literally');
 $ok(mb_strlen(T::snippet(str_repeat('slovo ', 100) . 'jehla konec', 'jehla')) <= 182, 'snippet is bounded');
 
+$ok(T::clean('a {reg}x {reg}y{/reg} z{/reg} b') === 'a b', 'nested restrictions are counted');
+$ok(T::clean('a {registered}x{/registered} b [vip id=1]y[/vip] c {showto group="2"}z{/showto} d') === 'a b c d', 'unknown paired tags hide their inside');
+$ok(T::clean('a {one}x {two}y{/one} z{/two} b') === 'a b', 'crossed pairs stay hidden to the last closing tag');
+$ok(T::clean('a {tab One}x{/tab} {slider T}y{/sliders} {loadmodule mod_x} z [1] [sic]') === 'a x y z [1] [sic]', 'layout tags, single tags and plain brackets keep the text');
+$ok(T::clean('a {vip}secret', true) === 'a', 'in a shortened text an unknown tag hides the rest');
+$ok(T::clean('a {loadposition x} b', true) === 'a b', 'single tags never hide');
+$ok(T::clean('a {restrict}x{/restrict}{/restrict} b') === 'a b', 'a stray closing tag does no harm');
+
 exit($fail ? 1 : 0);

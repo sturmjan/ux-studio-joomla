@@ -39,15 +39,20 @@ final class Site
     }
 
     /** Where a search goes: the results page, otherwise Joomla's Smart Search. Both read "q". */
-    public function resultsUrl(string $q = ''): string
+    public function resultsUrl(string $q = '', string $language = ''): string
     {
         $item = $this->resultsItem();
         $link = $item ? 'index.php?Itemid=' . (int) $item->id : 'index.php?option=com_finder&view=search';
         if ($item && ($item->query['option'] ?? '') !== '') {
             $link = $item->link . '&Itemid=' . (int) $item->id;
         }
+        if ($language !== '' && Multilanguage::isEnabled()) {
+            $link .= '&lang=' . rawurlencode($language);
+        }
+        $url = Route::link('site', $link, false);
 
-        return Route::link('site', $link . ($q === '' ? '' : '&q=' . rawurlencode($q)), false);
+        // Added after routing: Joomla decodes what it builds, a query with "&" or "#" would fall apart.
+        return $q === '' ? $url : $url . (str_contains($url, '?') ? '&' : '?') . 'q=' . rawurlencode($q);
     }
 
     /** The page being shown, with only the parameters Joomla needs to route to it. */

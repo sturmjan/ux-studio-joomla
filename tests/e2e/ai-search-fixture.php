@@ -113,6 +113,10 @@ $article('cat-members-kid', 'Fialkomat tajemstvi10', $memKid, 'x');
 // Visible articles with words that are not part of their visible text.
 $article('markup', 'Markup only', $visible, '<p class="skrytatrida"><!-- skrytykomentar --><a href="http://example.com/skrytaadresa">link</a></p>'
     . '<p>{restrict}skrytyobsah{/restrict}</p><p>{loadposition skrytapozice}</p><p>[members]skrytyclen[/members]</p>');
+// Plugin syntax in a title; two equally good hits where only the older one also holds the second word in hidden text.
+$article('plugin', 'Plugintitul {loadmodule mod_login}', $second, 'x');
+$article('older', 'Starsi clanek', $second, '<p>poradnik</p><p>{restrict}tajneslovo{/restrict}</p>');
+$article('newer', 'Novejsi clanek', $second, '<p>poradnik</p>');
 // Czech only.
 $article('czech', 'Fialkomat cesky', $visible, 'x', ['language' => 'cs-CZ']);
 // Pages that embed the search.

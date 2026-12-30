@@ -99,11 +99,11 @@ final class QueryPlanner
      * @param array<int,string[]> $groups
      * @return array<int,string[]>
      */
-    public static function terms(string $query, array $groups = []): array
+    public static function terms(string $query, array $groups = [], int $maxTerms = self::MAX_TERMS, int $maxStems = self::MAX_STEMS): array
     {
         $terms = [];
-        $left  = self::MAX_STEMS;
-        foreach (\array_slice(self::keywords($query), 0, self::MAX_TERMS) as $word) {
+        $left  = $maxStems;
+        foreach (\array_slice(self::keywords($query), 0, $maxTerms) as $word) {
             $own  = self::stem($word);
             $alts = [$own];
             foreach ($groups as $members) {

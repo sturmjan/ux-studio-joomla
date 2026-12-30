@@ -32,6 +32,8 @@ final class Module extends BaseModule
 
     private ?Renderer $renderer = null;
 
+    private bool $noindex = false;
+
     /** @var array<int|string,string>|null */
     private ?array $menuOptions = null;
 
@@ -50,6 +52,9 @@ final class Module extends BaseModule
         if ($ctx->isSite()) {
             $ctx->on('onAfterRoute', [$this, 'route']);
             $ctx->on('onContentPrepare', [$this, 'shortcode']);
+            $ctx->on('onPageCacheSetCaching', [$this, 'pageCacheAllowed']);
+            $ctx->on('onPageCacheIsExcluded', [$this, 'pageCacheExcluded']);
+            $ctx->on('onBeforeCompileHead', [$this, 'robots']);
         }
     }
 
@@ -57,20 +62,49 @@ final class Module extends BaseModule
     {
         $app   = $this->ctx()->app();
         $input = $app->getInput();
-        if ($input->getMethod() !== 'GET' || !\is_string($input->get->get('q', null, 'raw'))) {
+        if (!$this->hasQuery()) {
             return;
         }
         // Joomla's view and module caches do not know the "q" parameter: a cached page would show another search.
         $app->set('caching', 0);
 
-        if (!$this->ctx()->setting('replace_finder', false) || $input->getCmd('option') !== 'com_finder'
-            || $input->getCmd('view', 'search') !== 'search' || $input->getCmd('format', 'html') !== 'html') {
+        if (!\in_array($input->getMethod(), ['GET', 'HEAD'], true) || !$this->ctx()->setting('replace_finder', false)
+            || $input->getCmd('option') !== 'com_finder' || $input->getCmd('view', 'search') !== 'search' || $input->getCmd('format', 'html') !== 'html') {
             return;
         }
         $site = new Site($this->ctx());
         $item = $site->resultsItem();
         if ($item && ($item->query['option'] ?? '') !== 'com_finder') {
-            $app->redirect($site->resultsUrl(PublicText::cleanQuery($input->get->get('q', '', 'raw'))), 302);
+            $app->redirect($site->resultsUrl(PublicText::cleanQuery($input->get->get('q', '', 'raw')), $app->getLanguage()->getTag()), 302);
+        }
+    }
+
+    private function hasQuery(): bool
+    {
+        return $this->ctx()->app()->getInput()->get->exists('q');
+    }
+
+    /** System - Page Cache: a search is neither served from it nor stored in it (limit and error messages included). */
+    public function pageCacheAllowed(Event $event): void
+    {
+        if ($this->hasQuery()) {
+            $event->addResult(false);
+        }
+    }
+
+    public function pageCacheExcluded(Event $event): void
+    {
+        if ($this->hasQuery()) {
+            $event->addResult(true);
+        }
+    }
+
+    /** Late, so the robots value of the menu item or the site settings cannot replace it. */
+    public function robots(Event $event): void
+    {
+        $document = $this->ctx()->app()->getDocument();
+        if ($this->noindex && $document instanceof HtmlDocument) {
+            $document->setMetaData('robots', 'noindex, follow');
         }
     }
 
@@ -121,10 +155,7 @@ final class Module extends BaseModule
         $input = $app->getInput();
         $q     = PublicText::cleanQuery($input->get->get('q', '', 'raw'));
         // Result pages are thin, endless URL space: keep them out of search engines.
-        $document = $app->getDocument();
-        if ($q !== '' && $document instanceof HtmlDocument) {
-            $document->setMetaData('robots', 'noindex, follow');
-        }
+        $this->noindex = $this->noindex || $q !== '';
 
         return $this->renderer()->resultsPage($atts + ['q' => $q, 'category' => $input->get->getInt('type', 0)]);
     }
