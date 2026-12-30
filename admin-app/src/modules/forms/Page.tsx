@@ -7,6 +7,7 @@ import { createT, formatDate } from '../../app/i18n';
 import { SettingsPanel } from '../../app/SettingsForm';
 import { DataTable, Loading, TabPanel, Tabs, confirm, pushToast, type Column } from '../../app/ui';
 import FormEditor from './FormEditor';
+import { NewFormWizard, type NewForm } from './NewFormWizard';
 import SubmissionsTab from './SubmissionsTab';
 import type { FormSummary } from './types';
 
@@ -18,6 +19,8 @@ type Row = FormSummary;
 export default function Page( { module }: { module: ModuleInfo } ): JSX.Element {
 	const [ tab, setTab ] = useState( 'forms' );
 	const [ editing, setEditing ] = useState< number | null >( null );
+	const [ wizard, setWizard ] = useState( false );
+	const [ initial, setInitial ] = useState< NewForm | undefined >( undefined );
 
 	const list = useQuery( { queryKey: [ 'forms', 'list' ], queryFn: () => api.get< ListData >( 'forms/list' ), staleTime: 0 } );
 
@@ -43,10 +46,25 @@ export default function Page( { module }: { module: ModuleInfo } ): JSX.Element 
 		return (
 			<FormEditor
 				id={ editing }
+				initial={ initial }
 				hasTurnstile={ list.data?.turnstile ?? false }
 				onBack={ () => {
 					setEditing( null );
+					setInitial( undefined );
 					refresh();
+				} }
+			/>
+		);
+	}
+
+	if ( wizard ) {
+		return (
+			<NewFormWizard
+				onBack={ () => setWizard( false ) }
+				onCreate={ ( form ) => {
+					setInitial( form );
+					setWizard( false );
+					setEditing( 0 );
 				} }
 			/>
 		);
@@ -117,7 +135,7 @@ export default function Page( { module }: { module: ModuleInfo } ): JSX.Element 
 			{ tab === 'forms' ? (
 				<TabPanel id="forms">
 					<div className="uxs-actions" style={ { marginBottom: 'var(--uxs-sp-4)' } }>
-						<button type="button" className="uxs-btn uxs-btn--primary" onClick={ () => setEditing( 0 ) }>
+						<button type="button" className="uxs-btn uxs-btn--primary" onClick={ () => setWizard( true ) }>
 							<Plus size={ 14 } aria-hidden="true" /> { t( 'New form' ) }
 						</button>
 					</div>

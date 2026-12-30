@@ -241,6 +241,8 @@ function DetailModal( { id, onClose, onDelete, onToggle }: { id: number; onClose
 														  ) )
 													: Array.isArray( value )
 													? value.join( ', ' )
+													: ( f.type === 'rating' || f.type === 'nps' ) && value !== ''
+													? `${ value } / ${ f.max ?? '' }`
 													: value }
 											</td>
 										</tr>

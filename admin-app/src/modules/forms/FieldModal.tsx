@@ -23,6 +23,9 @@ export function typeLabel( type: string ): string {
 		file: t( 'File upload' ),
 		hidden: t( 'Hidden value' ),
 		html: t( 'Text block' ),
+		rating: t( 'Star rating' ),
+		nps: t( 'Recommendation score (0-10)' ),
+		slider: t( 'Slider' ),
 	};
 	return labels[ type ] ?? type;
 }
@@ -76,6 +79,7 @@ export function FieldModal( {
 	const isLayout = f.type === 'html';
 	const isChoice = CHOICE_TYPES.includes( f.type );
 	const textual = [ 'text', 'email', 'tel', 'url', 'textarea' ].includes( f.type );
+	const isScale = f.type === 'rating' || f.type === 'nps' || f.type === 'slider';
 	const targets = siblings.filter( ( s ) => s.key !== f.key && s.type !== 'html' );
 
 	const row = ( label: string, control: JSX.Element, help?: string ): JSX.Element => (
@@ -93,7 +97,7 @@ export function FieldModal( {
 			problem = t( 'The field key must start with a letter, end with a letter or digit and contain only lowercase letters, digits and underscore.' );
 		} else if ( textual && f.minlength != null && f.maxlength != null && f.minlength > f.maxlength ) {
 			problem = t( 'The minimum length cannot be greater than the maximum.' );
-		} else if ( f.type === 'number' && f.min != null && f.max != null && f.min > f.max ) {
+		} else if ( ( f.type === 'number' || f.type === 'slider' ) && f.min != null && f.max != null && f.min > f.max ) {
 			problem = t( 'The minimum value cannot be greater than the maximum.' );
 		} else if ( isChoice && ( options ?? [] ).length === 0 ) {
 			problem = t( 'Add at least one option.' );
@@ -133,14 +137,14 @@ export function FieldModal( {
 					t( 'Used in the e-mail placeholders {key} and as the column of the export. Letters, digits and underscore.' )
 				) }
 				{ f.type === 'html' ? row( t( 'Content (HTML)' ), <textarea rows={ 6 } value={ f.html ?? '' } onChange={ ( e ) => set( 'html', e.target.value ) } /> ) : null }
-				{ ! isLayout && f.type !== 'hidden' && f.type !== 'checkbox' && f.type !== 'acceptance' && ! isChoice && f.type !== 'file'
+				{ ! isLayout && f.type !== 'hidden' && f.type !== 'checkbox' && f.type !== 'acceptance' && ! isChoice && ! isScale && f.type !== 'file'
 					? row( t( 'Placeholder' ), <input type="text" value={ f.placeholder } maxLength={ 200 } onChange={ ( e ) => set( 'placeholder', e.target.value ) } /> )
 					: null }
 				{ ! isLayout ? row( t( 'Help text' ), <input type="text" value={ f.help } maxLength={ 300 } onChange={ ( e ) => set( 'help', e.target.value ) } /> ) : null }
-				{ f.type === 'hidden' || f.type === 'text' || f.type === 'textarea' || f.type === 'select' || f.type === 'radio'
+				{ f.type === 'hidden' || f.type === 'text' || f.type === 'textarea' || f.type === 'select' || f.type === 'radio' || isScale
 					? row( t( 'Default value' ), <input type="text" value={ f.default_value } maxLength={ 500 } onChange={ ( e ) => set( 'default_value', e.target.value ) } /> )
 					: null }
-				{ ! isLayout && f.type !== 'hidden'
+				{ ! isLayout && f.type !== 'hidden' && f.type !== 'slider'
 					? row(
 							t( 'Required' ),
 							<span className="uxs-checklist"><label className="uxs-checklist__item">
@@ -172,6 +176,25 @@ export function FieldModal( {
 							</span>
 					  )
 					: null }
+				{ f.type === 'rating' ? row( t( 'Number of stars' ), <input type="number" min={ 3 } max={ 10 } value={ f.max ?? 5 } onChange={ ( e ) => set( 'max', num( e.target.value ) ) } /> ) : null }
+				{ f.type === 'nps' ? (
+					<>
+						{ row( t( 'Caption under 0' ), <input type="text" value={ f.min_label ?? '' } maxLength={ 100 } placeholder={ t( 'Not at all likely' ) } onChange={ ( e ) => set( 'min_label', e.target.value ) } /> ) }
+						{ row( t( 'Caption under 10' ), <input type="text" value={ f.max_label ?? '' } maxLength={ 100 } placeholder={ t( 'Extremely likely' ) } onChange={ ( e ) => set( 'max_label', e.target.value ) } /> ) }
+					</>
+				) : null }
+				{ f.type === 'slider' ? (
+					<>
+						{ row(
+							t( 'Range' ),
+							<span className="uxs-actions">
+								<input type="number" step="any" aria-label={ t( 'min' ) } placeholder={ t( 'min' ) } value={ f.min ?? '' } onChange={ ( e ) => set( 'min', num( e.target.value ) ) } />
+								<input type="number" step="any" aria-label={ t( 'max' ) } placeholder={ t( 'max' ) } value={ f.max ?? '' } onChange={ ( e ) => set( 'max', num( e.target.value ) ) } />
+							</span>
+						) }
+						{ row( t( 'Step' ), <input type="number" step="any" min={ 0 } value={ f.step ?? '' } onChange={ ( e ) => set( 'step', num( e.target.value ) ) } /> ) }
+					</>
+				) : null }
 				{ f.type === 'textarea' ? row( t( 'Rows' ), <input type="number" min={ 2 } max={ 20 } value={ f.rows ?? 5 } onChange={ ( e ) => set( 'rows', Number( e.target.value ) || 5 ) } /> ) : null }
 				{ f.type === 'file' ? (
 					<>

@@ -1,6 +1,6 @@
 /** Shapes shared by the Form Builder screens; they mirror Forms.php / Fields.php. */
 
-export const FIELD_TYPES = [ 'text', 'email', 'tel', 'url', 'number', 'date', 'textarea', 'select', 'radio', 'checkbox_group', 'checkbox', 'acceptance', 'file', 'hidden', 'html' ] as const;
+export const FIELD_TYPES = [ 'text', 'email', 'tel', 'url', 'number', 'date', 'textarea', 'select', 'radio', 'checkbox_group', 'checkbox', 'acceptance', 'file', 'hidden', 'html', 'rating', 'nps', 'slider' ] as const;
 export type FieldType = ( typeof FIELD_TYPES )[ number ];
 
 export const CHOICE_TYPES: FieldType[] = [ 'select', 'radio', 'checkbox_group' ];
@@ -32,6 +32,11 @@ export type FormField = {
 	min?: number | null;
 	max?: number | null;
 	rows?: number;
+	/** Slider. */
+	step?: number | null;
+	/** Captions under the ends of the NPS scale. */
+	min_label?: string;
+	max_label?: string;
 	accept?: string[];
 	max_size_mb?: number;
 	multiple?: boolean;
@@ -53,7 +58,10 @@ export type FormSettings = {
 	store: boolean;
 	min_time: number;
 	turnstile: boolean;
+	closing: ClosingSettings;
 };
+
+export type ClosingSettings = { opens_on: string; closes_on: string; limit: number | null; message: string };
 
 export type FormDef = {
 	id: number;

@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowDown, ArrowLeft, ArrowUp, Copy, Pencil, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Copy, Pencil, Plus, Redo2, Save, Trash2, Undo2 } from 'lucide-react';
 import { api, queryClient } from '../../app/api';
 import { createT } from '../../app/i18n';
 import { Loading, PageHead, TabPanel, Tabs, confirm, pushToast } from '../../app/ui';
 import { FieldModal, typeLabel } from './FieldModal';
-import { CHOICE_TYPES, FIELD_TYPES, type FieldType, type FormDef, type FormField, type FormSettings } from './types';
+import { FormPreview } from './FormPreview';
+import type { NewForm } from './NewFormWizard';
+import { StatsTab } from './StatsTab';
+import { baseField } from './templates';
+import { CHOICE_TYPES, FIELD_TYPES, type ClosingSettings, type FieldType, type FormDef, type FormField, type FormSettings } from './types';
+import { useFormHistory } from './useFormHistory';
 
 const { t } = createT( 'forms' );
 
@@ -25,19 +30,20 @@ function newField( type: FieldType, taken: string[] ): FormField {
 	for ( let i = 2; taken.includes( key ); i++ ) {
 		key = `${ type }_${ i }`;
 	}
-	const field: FormField = {
-		key,
-		type,
-		label: type === 'html' || type === 'hidden' ? '' : typeLabel( type ),
-		placeholder: '',
-		help: '',
-		required: false,
-		default_value: '',
-		width: 100,
-		css_class: '',
-		conditions: [],
-		logic: 'all',
-	};
+	const field = baseField( type, key, type === 'html' || type === 'hidden' ? '' : typeLabel( type ) );
+	if ( type === 'rating' ) {
+		field.max = 5;
+	}
+	if ( type === 'nps' ) {
+		field.max = 10;
+		field.min_label = t( 'Not at all likely' );
+		field.max_label = t( 'Extremely likely' );
+	}
+	if ( type === 'slider' ) {
+		field.min = 0;
+		field.max = 100;
+		field.step = 1;
+	}
 	if ( CHOICE_TYPES.includes( type ) ) {
 		field.options = [
 			{ label: t( 'Option 1' ), value: t( 'Option 1' ) },
@@ -54,8 +60,7 @@ function newField( type: FieldType, taken: string[] ): FormField {
 	return field;
 }
 
-export default function FormEditor( { id, hasTurnstile, onBack }: { id: number; hasTurnstile: boolean; onBack: () => void } ): JSX.Element {
-	const [ draft, setDraft ] = useState< FormDef | null >( null );
+export default function FormEditor( { id, initial, hasTurnstile, onBack }: { id: number; initial?: NewForm; hasTurnstile: boolean; onBack: () => void } ): JSX.Element {
 	const [ tab, setTab ] = useState( 'fields' );
 	const [ editing, setEditing ] = useState< number | null >( null );
 	const [ addType, setAddType ] = useState< FieldType >( 'text' );
@@ -65,17 +70,13 @@ export default function FormEditor( { id, hasTurnstile, onBack }: { id: number; 
 		queryFn: () => api.get< { form: FormDef } >( id > 0 ? `forms/form/${ id }` : 'forms/new' ),
 		staleTime: 0,
 	} );
-	/** JSON of the last loaded/saved form: the editor is "dirty" when the draft differs. */
-	const baseline = useRef( '' );
+	const blank = query.data?.form;
+	const { draft, dirty, canUndo, canRedo, change: setDraft, undo, redo, markSaved } = useFormHistory(
+		blank,
+		initial && blank ? { title: initial.title, fields: initial.fields, settings: { ...blank.settings, ...initial.settings } } : undefined
+	);
 	/** Synchronous guard: a double click must not fire two creates before isPending renders. */
 	const saving = useRef( false );
-	useEffect( () => {
-		if ( query.data ) {
-			baseline.current = JSON.stringify( query.data.form );
-			setDraft( query.data.form );
-		}
-	}, [ query.data ] );
-	const dirty = draft !== null && JSON.stringify( draft ) !== baseline.current;
 	useEffect( () => {
 		if ( ! dirty ) {
 			return undefined;
@@ -100,9 +101,8 @@ export default function FormEditor( { id, hasTurnstile, onBack }: { id: number; 
 		onSettled: () => {
 			saving.current = false;
 		},
-		onSuccess: ( res ) => {
-			baseline.current = JSON.stringify( res.form );
-			setDraft( res.form );
+		onSuccess: ( res, sent ) => {
+			markSaved( sent, res.form );
 			void queryClient.invalidateQueries( { queryKey: [ 'forms', 'list' ] } );
 			queryClient.setQueryData( [ 'forms', 'form', res.form.id ], res );
 		},
@@ -113,6 +113,7 @@ export default function FormEditor( { id, hasTurnstile, onBack }: { id: number; 
 	}
 
 	const setSettings = < K extends keyof FormSettings >( key: K, value: FormSettings[ K ] ): void => setDraft( { ...draft, settings: { ...draft.settings, [ key ]: value } } );
+	const setClosing = ( patch: Partial< ClosingSettings > ): void => setSettings( 'closing', { ...draft.settings.closing, ...patch } );
 	const move = ( index: number, delta: number ): void => {
 		const next = [ ...draft.fields ];
 		const target = index + delta;
@@ -143,6 +144,12 @@ export default function FormEditor( { id, hasTurnstile, onBack }: { id: number; 
 	return (
 		<>
 			<PageHead title={ draft.id > 0 ? t( 'Edit form' ) : t( 'New form' ) }>
+				<button type="button" className="uxs-btn" aria-label={ t( 'Undo' ) } title={ `${ t( 'Undo' ) } (Ctrl+Z)` } disabled={ ! canUndo } onClick={ undo }>
+					<Undo2 size={ 14 } aria-hidden="true" />
+				</button>
+				<button type="button" className="uxs-btn" aria-label={ t( 'Redo' ) } title={ `${ t( 'Redo' ) } (Ctrl+Y)` } disabled={ ! canRedo } onClick={ redo }>
+					<Redo2 size={ 14 } aria-hidden="true" />
+				</button>
 				<button
 					type="button"
 					className="uxs-btn"
@@ -203,11 +210,15 @@ export default function FormEditor( { id, hasTurnstile, onBack }: { id: number; 
 					{ id: 'mail', label: t( 'E-mails' ) },
 					{ id: 'after', label: t( 'After submit' ) },
 					{ id: 'spam', label: t( 'Spam protection' ) },
+					{ id: 'closing', label: t( 'Closing' ) },
+					...( draft.id > 0 ? [ { id: 'stats', label: t( 'Statistics' ) } ] : [] ),
 				] }
 			/>
 
 			{ tab === 'fields' ? (
 				<TabPanel id="fields">
+					<div className="uxs-fb-split">
+					<div>
 					<div className="uxs-table-wrap">
 						<table className="uxs-table">
 							<thead>
@@ -295,6 +306,9 @@ export default function FormEditor( { id, hasTurnstile, onBack }: { id: number; 
 							<Plus size={ 14 } aria-hidden="true" /> { t( 'Add field' ) }
 						</button>
 					</div>
+					</div>
+					<FormPreview fields={ draft.fields } settings={ draft.settings } />
+					</div>
 					{ editing !== null && draft.fields[ editing ] ? (
 						<FieldModal
 							key={ draft.fields[ editing ]?.key }
@@ -371,6 +385,35 @@ export default function FormEditor( { id, hasTurnstile, onBack }: { id: number; 
 						{ row( t( 'Redirect to' ), <input type="text" value={ s.redirect_url } placeholder="/dekujeme" onChange={ ( e ) => setSettings( 'redirect_url', e.target.value ) } />, t( 'Optional. A path on this site or a full http(s) address; the thank-you message is then skipped.' ) ) }
 						{ row( t( 'Archive' ), check( s.store, ( v ) => setSettings( 'store', v ), t( 'Keep submissions in the archive' ) ), t( 'Without the archive uploaded files are not kept either; the e-mail is the only record.' ) ) }
 					</div>
+				</TabPanel>
+			) : null }
+
+			{ tab === 'closing' ? (
+				<TabPanel id="closing">
+					<div className="uxs-form uxs-form--grid">
+						{ row( t( 'Open from' ), <input type="date" value={ s.closing.opens_on } onChange={ ( e ) => setClosing( { opens_on: e.target.value } ) } /> ) }
+						{ row(
+							t( 'Open until' ),
+							<input type="date" value={ s.closing.closes_on } onChange={ ( e ) => setClosing( { closes_on: e.target.value } ) } />,
+							t( 'Both days are included and follow the time zone of the site. Leave empty for no restriction.' )
+						) }
+						{ row(
+							t( 'Response limit' ),
+							<input type="number" min={ 1 } value={ s.closing.limit ?? '' } placeholder={ t( 'Unlimited' ) } onChange={ ( e ) => setClosing( { limit: e.target.value === '' ? null : Number( e.target.value ) } ) } />,
+							t( 'The form closes after this many stored submissions; deleting one (also by retention) frees its place. Needs the archive of submissions.' )
+						) }
+						{ row(
+							t( 'Message when closed' ),
+							<textarea rows={ 3 } maxLength={ 1000 } value={ s.closing.message } placeholder={ t( 'This form is closed.' ) } onChange={ ( e ) => setClosing( { message: e.target.value } ) } />,
+							t( 'Shown instead of the form before it opens, after it ends and when the limit is reached.' )
+						) }
+					</div>
+				</TabPanel>
+			) : null }
+
+			{ tab === 'stats' && draft.id > 0 ? (
+				<TabPanel id="stats">
+					<StatsTab formId={ draft.id } />
 				</TabPanel>
 			) : null }
 
