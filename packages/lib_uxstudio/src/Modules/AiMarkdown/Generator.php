@@ -3,6 +3,7 @@
 namespace Ux1\UxStudio\Modules\AiMarkdown;
 
 use Joomla\CMS\Factory;
+use Ux1\UxStudio\Core\Kernel;
 use Ux1\UxStudio\Core\ModuleContext;
 use Ux1\UxStudio\Core\RateLimiter;
 
@@ -30,6 +31,13 @@ final class Generator
         return max(0, (int) $this->ctx->setting('cache_ttl', 0));
     }
 
+    /** The author is named only when this module asks for it and the SEO author switch (off by default) allows it. */
+    private function authorIncluded(): bool
+    {
+        return $this->flag('include_author')
+            && filter_var(Kernel::instance()->settings()->get('seo', 'show_author', false), FILTER_VALIDATE_BOOLEAN);
+    }
+
     private function flag(string $key, bool $default = true): bool
     {
         return filter_var($this->ctx->setting($key, $default), FILTER_VALIDATE_BOOLEAN);
@@ -44,6 +52,7 @@ final class Generator
         foreach ($keys as $k) {
             $data[$k] = $this->ctx->setting($k, null);
         }
+        $data['author_public'] = $this->authorIncluded();
 
         // The site root is part of every link. Keying the cache with it stops a forged Host header from planting
         // foreign links in a document that other visitors would then receive.
@@ -236,7 +245,7 @@ final class Generator
             if (!empty($a['modified']) && substr((string) $a['modified'], 0, 10) !== substr($date, 0, 10) && (string) $a['modified'] > '1971') {
                 $out .= 'modified: ' . substr((string) $a['modified'], 0, 10) . "\n";
             }
-            if ($this->flag('include_author')) {
+            if ($this->authorIncluded()) {
                 $author = trim((string) ($a['created_by_alias'] ?: $a['author']));
                 if ($author !== '') {
                     $out .= 'author: ' . self::yaml($author) . "\n";

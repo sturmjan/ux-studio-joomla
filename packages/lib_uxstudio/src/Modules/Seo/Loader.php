@@ -53,6 +53,7 @@ final class Loader
         $p->category          = (string) $row->cat_title;
         $p->authorId          = (int) $row->created_by;
         $p->author            = (string) ($row->created_by_alias ?: $row->author_name);
+        $p->typedAuthor       = trim((string) $meta->get('author', ''));
         $p->created           = (string) ($row->publish_up ?: $row->created);
         $p->modified          = (string) $row->modified;
         $p->image             = (string) ($images->get('image_fulltext') ?: $images->get('image_intro', ''));

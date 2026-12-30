@@ -329,6 +329,7 @@ final class Module extends BaseModule
         $toggle('TITLES', 'noindex_search', true);
         $toggle('TITLES', 'noindex_paged', false);
         $toggle('TITLES', 'noindex_empty_categories', true);
+        $toggle('TITLES', 'show_author', false, ['help' => 'UXS_SEO_F_SHOW_AUTHOR_HELP']);
 
         $add('SOCIAL', 'default_image', 'media');
         $add('SOCIAL', 'twitter_card', 'select', 'summary_large_image', ['options' => ['summary_large_image' => 'UXS_SEO_CARD_LARGE', 'summary' => 'UXS_SEO_CARD_SMALL']]);

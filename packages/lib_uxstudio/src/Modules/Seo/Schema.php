@@ -139,9 +139,10 @@ final class Schema
                     $article[$key] = str_replace(' ', 'T', $date) . '+00:00';
                 }
             }
-            if ($page->author !== '') {
-                $article['author'] = ['@type' => 'Person', 'name' => $page->author];
-            }
+            // Without the owner's consent the article names the organization or person of the site, not its author.
+            $article['author'] = $this->config->authorPublic() && $page->author !== ''
+                ? ['@type' => 'Person', 'name' => $page->author]
+                : ['@id' => $entityId];
             if ($image) {
                 $article['image'] = ['@id' => $url . '#primaryimage'];
             }

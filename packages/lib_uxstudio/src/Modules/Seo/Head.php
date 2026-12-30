@@ -5,6 +5,7 @@ namespace Ux1\UxStudio\Modules\Seo;
 use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Document\HtmlDocument;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
 
@@ -53,6 +54,11 @@ final class Head
             $doc->setMetaData('robots', $resolver->robotsString());
         }
         $this->canonical($doc, $page, $resolver);
+        if ($page->kind === 'article') {
+            // Replaces what com_content sets from its "Show Author Meta Tag" option; an empty value is not printed.
+            $author = $this->config->authorPublic() ? $page->author : '';
+            $doc->setMetaData('author', $page->typedAuthor !== '' ? $page->typedAuthor : $author);
+        }
 
         if ($this->config->on('social_enabled', true)) {
             $this->social($doc, $page, $resolver);
@@ -192,6 +198,11 @@ final class Head
             if ((string) $value !== '') {
                 $doc->setMetaData('twitter:' . $key, (string) $value);
             }
+        }
+        // "Written by" in Slack previews.
+        if ($page->kind === 'article' && $page->author !== '' && $this->config->authorPublic()) {
+            $doc->setMetaData('twitter:label1', Text::_('UXS_SEO_WRITTEN_BY'));
+            $doc->setMetaData('twitter:data1', $page->author);
         }
     }
 
