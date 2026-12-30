@@ -92,3 +92,12 @@ Postup práce: každou oblast staví Sonnet agent, kontroluje Opus (bezpečnost,
 - [ ] Uzavření a statistiky se zapnutou page cache Joomly
 - [ ] Současné odeslání na formulář s limitem (zámek) pod souběhem
 - [ ] `npm run typecheck`: 3 starší chyby v `admin-app/src/app/App.tsx`
+
+## F7 Dorovnání s WP: Mapy, Tabulky, Ikony (2026-12-30, větev feature/wp-parity)
+- [x] Mapy + mod_uxstudio_map (docs/modules/maps.md)
+- [x] Tabulky + mod_uxstudio_table (docs/modules/tables.md)
+- [x] Ikony (docs/modules/icon-libraries.md)
+- [x] `node tests/e2e/content-blocks.mjs` bez chyby na J5 i J6
+- [ ] Ověřit mapy s platným klíčem Mapy.com, Mapbox a Google (klíče při vývoji nebyly)
+- [ ] Ověřit instalaci a update z čistého zipu, práva uživatele bez core.admin a CSP ve vynuceném režimu
+- [ ] Výběr ikony v editoru článku (plugin editors-xtd) - nerozhodnuto

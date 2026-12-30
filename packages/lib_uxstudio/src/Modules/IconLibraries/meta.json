@@ -1,0 +1,8 @@
+{
+	"id": "icon-libraries",
+	"name": "Icons",
+	"description": "Use single icons from Lucide, Font Awesome, Simple Icons and other libraries. Finds libraries your template or extensions already load, so nothing is loaded twice.",
+	"group": "content",
+	"icon": "shapes",
+	"settings": true
+}
