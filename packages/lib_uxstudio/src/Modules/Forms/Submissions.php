@@ -153,6 +153,14 @@ final class Submissions
         return $n;
     }
 
+    /** Stored responses of one form; deleting a response frees its place in a limited form. */
+    public function countForForm(int $formId): int
+    {
+        $db = $this->db;
+
+        return (int) $db->setQuery($db->createQuery()->select('COUNT(*)')->from($db->quoteName('#__uxstudio_forms_submissions'))->where($db->quoteName('form_id') . ' = :f')->bind(':f', $formId, ParameterType::INTEGER))->loadResult();
+    }
+
     public function unreadCount(): int
     {
         $db = $this->db;

@@ -19,9 +19,9 @@ final class Renderer
 
     private static bool $inlineAccent = false;
 
-    public static function endpoint(): string
+    public static function endpoint(string $route = 'submit'): string
     {
-        return Uri::root(true) . '/index.php?option=com_uxstudio&task=public.dispatch&format=json&route=forms/submit';
+        return Uri::root(true) . '/index.php?option=com_uxstudio&task=public.dispatch&format=json&route=forms/' . $route;
     }
 
     public static function render(ModuleContext $ctx, int $formId): string
@@ -30,6 +30,20 @@ final class Renderer
         if ($form === null || $form['status'] !== 'published') {
             return '';
         }
+        $e = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+
+        $availability = new Availability($ctx->db());
+        $state        = $availability->state($form);
+        if ($state !== '') {
+            if ($ctx->setting('load_css', true)) {
+                $ctx->useStyle('forms.css');
+            }
+            // The form may open (again) at any time: keep this page out of the browser cache.
+            $ctx->app()->allowCache(false);
+
+            return '<div class="uxs-form-closed" role="status">' . nl2br($e(Availability::message($form, $state)), false) . '</div>';
+        }
+
         $s = $form['settings'];
         $n = ++self::$instances;
 
@@ -51,12 +65,45 @@ final class Renderer
             $doc->getWebAssetManager()->registerAndUseScript('uxs.forms.turnstile', 'https://challenges.cloudflare.com/turnstile/v0/api.js', ['version' => ''], ['async' => true, 'defer' => true]);
         }
 
-        $e  = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
-        $id = 'uxsf' . $formId . '_' . $n;
+        $attributes = ' data-endpoint="' . $e(self::endpoint()) . '" data-stats="' . $e(self::endpoint('hit')) . '"'
+            . ' data-form-id="' . $formId . '" data-ts="' . $e(Submitter::timeToken($formId)) . '"';
+
+        return self::markup($ctx, $form, 'uxsf' . $formId . '_' . $n, $attributes, $useTurnstile);
+    }
+
+    /**
+     * Document of an unsaved form for the builder preview, loaded into a sandboxed frame. It uses the public renderer
+     * and script; without an endpoint nothing is sent or counted.
+     *
+     * @param array<int,array<string,mixed>> $fields sanitized
+     * @param array<string,mixed>            $settings sanitized
+     */
+    public static function previewDocument(ModuleContext $ctx, array $fields, array $settings): string
+    {
+        $e      = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+        $accent = (string) $ctx->setting('accent_color', '');
+        $form   = ['fields' => $fields, 'settings' => $settings];
+        $head   = '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
+        if ($ctx->setting('load_css', true)) {
+            $head .= '<link rel="stylesheet" href="' . $e($ctx->assetUrl('forms.css')) . '">';
+        }
+        $head .= '<style>body{margin:0;padding:16px;background:#fff;color:#111827;font:15px/1.5 system-ui,sans-serif;}'
+            . (preg_match('/^#[0-9a-fA-F]{6}$/', $accent) ? '.uxs-form{--uxs-form-accent:' . $accent . ';}' : '') . '</style>';
+
+        return '<!DOCTYPE html><html><head>' . $head . '</head><body>'
+            . self::markup($ctx, $form, 'uxsf_preview', '', false)
+            . '<script src="' . $e($ctx->assetUrl('forms.js')) . '"></script></body></html>';
+    }
+
+    /** @param array<string,mixed> $form */
+    private static function markup(ModuleContext $ctx, array $form, string $id, string $attributes, bool $useTurnstile): string
+    {
+        $e = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+        $s = $form['settings'];
 
         $html  = '<div class="uxs-form-wrap" id="' . $id . '">';
-        $html .= '<form class="uxs-form" action="#" data-uxs-form'
-            . ' data-endpoint="' . $e(self::endpoint()) . '" data-form-id="' . $formId . '" data-ts="' . $e(Submitter::timeToken($formId)) . '"'
+        // method="post": should the script not run, the answers must never end up in the address (and server logs).
+        $html .= '<form class="uxs-form" action="#" method="post" data-uxs-form' . $attributes
             . ' data-msg-sending="' . $e(Text::_('UXS_FORMS_FE_SENDING')) . '" data-msg-error="' . $e(Text::_('UXS_FORMS_FE_ERROR')) . '"'
             . ' data-msg-size="' . $e(Text::_('UXS_FORMS_FE_TOO_LARGE')) . '" data-msg-count="' . $e(Text::_('UXS_FORMS_ERR_FILES_COUNT')) . '">';
         $html .= '<div class="uxs-form__grid">';
@@ -118,6 +165,12 @@ final class Renderer
         $common    = ' name="' . $e($key) . '" id="' . $fid . '"' . ($req ? ' required' : '') . ' aria-describedby="' . trim($describe) . '"';
 
         switch ($type) {
+            case 'rating':
+            case 'nps':
+            case 'slider':
+                $out .= ScaleFields::render($f, $fid, $labelText . $star, trim($describe), $e);
+                break;
+
             case 'textarea':
                 $out .= '<label for="' . $fid . '">' . $labelText . $star . '</label><textarea' . $common . ' rows="' . (int) ($f['rows'] ?? 5) . '"'
                     . ($f['placeholder'] !== '' ? ' placeholder="' . $e($f['placeholder']) . '"' : '')

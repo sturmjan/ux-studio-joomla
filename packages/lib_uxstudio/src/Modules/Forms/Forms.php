@@ -150,6 +150,7 @@ final class Forms
             'store'             => true,
             'min_time'          => 3,
             'turnstile'         => false,
+            'closing'           => Availability::sanitize(null),
         ];
     }
 
@@ -192,6 +193,7 @@ final class Forms
             'store'             => (bool) ($in['store'] ?? $d['store']),
             'min_time'          => max(0, min(60, (int) ($in['min_time'] ?? $d['min_time']))),
             'turnstile'         => !empty($in['turnstile']),
+            'closing'           => Availability::sanitize($in['closing'] ?? null),
         ];
     }
 

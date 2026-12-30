@@ -142,6 +142,34 @@
 		box.className = 'uxs-form__status' + (kind ? ' is-' + kind : '');
 	}
 
+	/* ---- sliders and statistics ---- */
+
+	function showSliderValues(form) {
+		qsa(form, 'input[type="range"]').forEach(function (el) {
+			var out = el.parentNode.querySelector('[data-uxs-output]');
+			if (out) {
+				out.textContent = el.value;
+			}
+		});
+	}
+
+	/* Anonymous counter: form id and "view" or "start", nothing the visitor typed. No data-stats = not counted. */
+	function count(form, event) {
+		var url = form.getAttribute('data-stats');
+		if (!url) {
+			return;
+		}
+		fetch(url, {
+			method: 'POST',
+			credentials: 'same-origin',
+			keepalive: true,
+			headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+			body: JSON.stringify({ id: parseInt(form.getAttribute('data-form-id'), 10), e: event }),
+		}).catch(function () {
+			/* statistics must never disturb the form */
+		});
+	}
+
 	/* ---- submit ---- */
 
 	function init(form) {
@@ -150,12 +178,19 @@
 		}
 		form.setAttribute('data-uxs-ready', '1');
 		applyConditions(form);
-		form.addEventListener('input', function () {
+		showSliderValues(form);
+		count(form, 'view');
+		var started = false;
+		function changed() {
+			if (!started) {
+				started = true;
+				count(form, 'start');
+			}
 			applyConditions(form);
-		});
-		form.addEventListener('change', function () {
-			applyConditions(form);
-		});
+			showSliderValues(form);
+		}
+		form.addEventListener('input', changed);
+		form.addEventListener('change', changed);
 
 		form.addEventListener('submit', function (event) {
 			event.preventDefault();
@@ -260,6 +295,7 @@
 						status(form, data.message || '', 'success');
 						form.reset();
 						applyConditions(form);
+						showSliderValues(form);
 						if (data.redirect) {
 							window.location.assign(data.redirect);
 						}
