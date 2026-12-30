@@ -77,3 +77,16 @@ Postup práce: každou oblast staví Sonnet agent, kontroluje Opus (bezpečnost,
 - [x] Živé ověření na jednorázovém webu Joomla 5.4.10 (tests/e2e/seo.mjs)
 - [ ] Ověřit na Joomle 6 a z čistého instalačního zipu
 - [ ] Ověřit hreflang na vícejazyčném webu, IndexNow a obnovu Facebooku na veřejné doméně
+
+## F6 Dorovnání s WP 0.40.0 a 0.41.0, 1. vlna (2026-12-30, větev feature/wp-parity)
+- [x] SEO: autor obsahu se nezveřejňuje, dokud se nezapne (schema, meta author, „Written by“, markdown pro AI) - ověřeno na J5 v obou polohách (bez jádrového plg_system_schemaorg)
+- [x] Formuláře: uzavření datem a počtem odpovědí s vlastní zprávou - ověřeno na J5
+- [x] Formuláře: pole hodnocení, NPS a posuvník - ověřeno na J5
+- [x] Formuláře: statistiky, živý náhled, zpět/znovu, průvodce novým formulářem - ověřeno na J5
+- [x] Formuláře: obě chyby z WP 0.40.0 - jedna příloha projde (J5); poškozený skript tu nemá obdobu, pro jistotu `method="post"`
+- [ ] Ověřit formuláře na J6 (`node tests/e2e/forms-parity.mjs j6`)
+- [ ] Ověřit SEO přepínač na J6 a autora ručně zapsaného v metadatech článku
+- [ ] Uzavření a statistiky se zapnutou page cache Joomly
+- [ ] Současné odeslání na formulář s limitem (zámek) pod souběhem
+- [ ] `npm run typecheck`: 3 starší chyby v `admin-app/src/app/App.tsx`
+- [ ] `tests/e2e/forms.mjs`: vložení shortcodu přes TinyMCE v testu nefunguje (článek se uloží bez něj)

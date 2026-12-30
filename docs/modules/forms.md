@@ -7,7 +7,8 @@ frontendový Joomla modul `packages/mod_uxstudio_form/`, assety `packages/lib_ux
 
 - **Editor formuláře** v administraci: seznam formulářů (stav, počet polí, odpovědí, nepřečtených, zkratka), duplikace (jako koncept), mazání
   (včetně odpovědí a souborů). Pole: text, e-mail, telefon, URL, číslo, datum, dlouhý text, rozbalovací seznam, přepínače, zaškrtávací
-  skupina, jedno políčko, souhlas (GDPR, volitelný odkaz na podmínky), nahrání souboru, skrytá hodnota, textový blok (HTML jen z whitelistu značek).
+  skupina, jedno políčko, souhlas (GDPR, volitelný odkaz na podmínky), nahrání souboru, skrytá hodnota, textový blok (HTML jen z whitelistu značek),
+  hodnocení hvězdičkami (3-10), skóre doporučení NPS (0-10) a posuvník (min, max, krok).
   U pole: popisek, klíč, nápověda, placeholder, výchozí hodnota, povinnost, šířka (25-100 %), CSS třída, min/max délka či rozsah,
   **podmínky zobrazení** (rovná se / nerovná / obsahuje / prázdné / neprázdné, všechny nebo kterákoli).
 - **Validace na serveru** (`Submitter`): typy, povinná pole, délky, rozsahy, whitelist voleb, datum, e-mail, URL, telefon; skrytá (podmíněná) pole
@@ -28,6 +29,16 @@ frontendový Joomla modul `packages/mod_uxstudio_form/`, assety `packages/lib_ux
   Ukládají se do `<log_path>/uxs-forms/` (výchozí `administrator/logs/uxs-forms/`) pod náhodným názvem bez přípony, složka má
   `.htaccess` (deny all), `web.config`, `index.html`. Stažení jen přes admin API (ACL + CSRF). Ověřeno: přímý přístup vrací 403.
 
+- **Průvodce novým formulářem** (prázdný nebo šablona: kontakt, poptávka, rezervace, přihláška, zpětná vazba), **živý náhled**
+  neuloženého formuláře (`POST forms/preview`, stejný renderer a skript jako web, rámeček `sandbox="allow-scripts"`) a
+  **zpět / znovu** (Ctrl+Z, Ctrl+Y) pro celý rozpracovaný formulář.
+- **Uzavření** (záložka Uzavření): od / do (celé dny v časovém pásmu webu), limit počtu odpovědí (počítá uložené odpovědi,
+  proto vyžaduje archiv) a vlastní text. Hlídá se při vykreslení i při odeslání, u limitu pod databázovým zámkem.
+  Se zapnutou page cache Joomly může stránka ukazovat starý stav do vypršení cache; odeslání server odmítne i tak.
+- **Statistiky** (záložka u uloženého formuláře): zobrazení, začal vyplňovat, odesláno po dnech (7/30/90/365). Jen denní součty
+  v `#__uxstudio_forms_stats` (migrace 2), bez cookies a IP, drží se 400 dní. Boti a přihlášení uživatelé s právem upravovat obsah
+  se nepočítají (přihlášení jen do administrace se na webu nepozná). Trychtýř po krocích není, edice nemá vícekrokové formuláře.
+
 ## Vložení na web
 
 - **Zkratka** `{uxsform N}` (i `{uxsform id=N}`) v článku, modulu Vlastní HTML a čemkoli, co projde `onContentPrepare`.
@@ -46,12 +57,12 @@ je přímo v editoru formuláře.
 
 `#__uxstudio_forms_forms` (id, title, status published|draft, fields JSON, settings JSON, created, modified),
 `#__uxstudio_forms_submissions` (id, form_id, created, is_read, ip, user_agent, page_url, data JSON, files JSON, mail_status).
-Migrace verze 1 v `Module::migrations()`.
+Migrace verze 1 a 2 (statistiky) v `Module::migrations()`.
 
 ## Rozdíly proti WP verzi
 
 - Zatím **není**: vícekrokové formuláře, pole podpis a captcha jako typ pole (je jen Turnstile na úrovni formuláře), AI generování formulářů,
-  galerie šablon, revize formuláře, šablony HTML e-mailu (e-mail je jednoduchá tabulka), akce webhook a vytvoření příspěvku, sledování
+  galerie šablon s náhledy (šablon je jen pět), revize formuláře, šablony HTML e-mailu (e-mail je jednoduchá tabulka), akce webhook a vytvoření příspěvku, sledování
   (Pixel/GA události), Elementor/Gutenberg widgety (nahrazeno zkratkou a Joomla modulem), vzhled formuláře po polích (jen barva zvýraznění
   a CSS proměnné), widget na dashboardu je jen počet nepřečtených.
 - **Soubory jdou jako skutečný `multipart/form-data`** (`FormData` ve `forms.js`, bez nafouknutí base64), max. 5 MB na soubor a 5 souborů na pole;
@@ -63,9 +74,10 @@ Migrace verze 1 v `Module::migrations()`.
 - **Délka textu:** pole bez vlastního `maxlength` mají na webu `maxlength` 1000 (textarea 10000); server delší text odmítne chybou místo tichého oříznutí.
 - Textový blok: `<script>`, `<style>`, `<iframe>`, `<object>`, `<embed>` se odstraní i s obsahem (opakovaně, takže vnořené obcházení nefunguje; neuzavřený
   prvek se uřízne do konce), zbytek projde whitelistem `InputFilter`.
-- Formulář nefunguje bez JavaScriptu (`<form action="#">` se nativně neodešle a `<noscript>` to návštěvníkovi řekne; surový JSON se nezobrazí).
+- Formulář nefunguje bez JavaScriptu (`<noscript>` to návštěvníkovi řekne). Má `method="post"`, takže ani když se skript nenačte, odpovědi
+  neskončí v adrese stránky a v logu serveru (tohle byla chyba WP edice před 0.40.0; pád u jediné přílohy tady nenastává).
 - Po odeslání se jen vypíše stav a formulář se resetuje (WP umí režim „nahradit formulář poděkováním“).
-- Chybí (priorita od nejvyšší): režim náhrady formuláře poděkováním, akce (webhook, další e-maily), šablony HTML e-mailů, vícekrokové formuláře, šablony formulářů,
+- Chybí (priorita od nejvyšší): režim náhrady formuláře poděkováním, akce (webhook, další e-maily), šablony HTML e-mailů, vícekrokové formuláře,
   revize, captcha/podpis jako pole, sledování konverzí.
 - Seznam polí v editoru je vlastní `<table>`, ne sdílený `DataTable`: potřebuje řazení tlačítky nahoru/dolů a akce v řádku, které `DataTable` nenabízí.
 - Destruktivní a hromadné routy (`form/{id}/delete`, `submissions/delete`, `form/{id}/export`) vyžadují `core.admin`.
@@ -85,6 +97,7 @@ obrazovky administrace.
 
 ## Browser E2E
 
+`node tests/e2e/forms-parity.mjs j5|j6` (průvodce, zpět/znovu, náhled, nové typy polí, uzavření, statistiky, jedna příloha).
 `node tests/e2e/forms.mjs all` (J5 i J6): editor (všechna pole, podmínky, řazení, duplikace), Joomla modul + zkratka v článku, anonymní odeslání
 (nativní i serverová validace, soubor, honeypot, příliš rychlé odeslání, přesměrování), archiv, stažení souboru, CSV, e-mail log, tmavý režim, cs-CZ, úklid dat.
 Opraveno při testování: duplicitní klíče polí v editoru se automaticky zpřesní (`_2`), obsah `<script>/<style>` v textovém bloku se zahazuje i s obsahem,

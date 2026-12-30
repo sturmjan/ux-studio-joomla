@@ -22,6 +22,10 @@ jsou sdílené balíčky `packages/seo-analyzer` a `packages/seo-preview` převz
 - **Sitemapy:** `sitemap_index.xml` a části po článcích, kategoriích a položkách menu, obrázky a hreflang podle asociací.
   Bez přepisování URL `index.php?uxs_sitemap=<soubor>`. Vynechá nepublikované, neveřejné, noindex, s cizím canonical
   a (při noindex prázdných kategorií) prázdné kategorie.
+- **Autor obsahu** se ve výchozím stavu nezveřejňuje (jako WP 0.41.0): článek ve schématu uvádí organizaci nebo osobu webu, meta
+  `author` se netiskne, nejsou štítky „Written by“ a markdown kopie pro AI autora neuvádějí. Zapíná se v Titulky a indexace.
+  Autor ručně zapsaný v metadatech článku zůstává. Se zapnutým jádrovým `plg_system_schemaorg` tiskne schéma článku Joomla a
+  autora v něm řídí ona.
 - **IndexNow, robots.txt** (jen označený blok, se zálohou v `administrator/logs`).
 - **Schema:** jeden graf JSON-LD. Co už tiskne Joomla (`plg_system_schemaorg`, drobečková navigace), se neopakuje.
 - **Obrázky pro sdílení** 1200×630 v `images/uxstudio-seo/og/` a **obnova náhledu**: po změně se úloha Scheduleru postará
