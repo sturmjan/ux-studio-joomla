@@ -55,5 +55,10 @@
 	"New map": "Nová mapa",
 	"New map from Opening Hours locations": "Nová mapa z poboček Otevírací doby",
 	"No maps yet. Create one and paste its shortcode into an article.": "Zatím žádné mapy. Vytvořte mapu a její zkratku vložte do článku.",
-	"Settings": "Nastavení"
+	"Settings": "Nastavení",
+	"A map can have at most {n} pins.": "Mapa může mít nejvýše {n} špendlíků.",
+	"{n} of {max} pins used.": "Využito špendlíků: {n} z {max}.",
+	"Overwrite it with what you have here? If not, your work stays on screen.": "Přepsat ji tím, co máte tady? Pokud ne, rozdělaná práce zůstane na obrazovce.",
+	"Overwrite": "Přepsat",
+	"There are more locations than a map can hold. Only the first {n} were added.": "Poboček je víc, než mapa pojme. Přidáno jen prvních {n}."
 }

@@ -5,6 +5,17 @@
 
 export type Grid = string[][];
 
+/** Whether a quoted cell starting at `from` ends properly; otherwise the quote is an ordinary character. */
+function closes( text: string, from: number, delimiter: string ): boolean {
+	for ( let i = text.indexOf( '"', from ); i > -1; i = text.indexOf( '"', i + 2 ) ) {
+		const next = text.charAt( i + 1 );
+		if ( next !== '"' ) {
+			return next === '' || next === '\n' || next === delimiter;
+		}
+	}
+	return false;
+}
+
 /**
  * Parse delimited text with RFC 4180 quoting (a quoted cell may contain the
  * delimiter, quotes doubled, and line breaks, which is how Excel copies
@@ -31,7 +42,7 @@ export function parseDelimited( input: string, delimiter: string ): Grid {
 			} else {
 				cell += ch;
 			}
-		} else if ( ch === '"' && cell === '' ) {
+		} else if ( ch === '"' && cell === '' && closes( text, i + 1, delimiter ) ) {
 			quoted = true;
 		} else if ( ch === delimiter ) {
 			row.push( cell );
@@ -53,19 +64,44 @@ export function parseDelimited( input: string, delimiter: string ): Grid {
 	return rows;
 }
 
-/** Tab for clipboard data, otherwise the most frequent of ; , tab in the first line. */
+/**
+ * The one of ; , tab that splits most of the first records into the same number (two or more) of cells. Delimiters
+ * inside quotes do not count, and a title line with a single cell does not decide.
+ */
 export function detectDelimiter( text: string ): string {
-	const first = text.split( /\r?\n/ )[ 0 ] ?? '';
+	const sample = text.slice( 0, 65536 );
 	let best = ',';
-	let max = 0;
+	let bestRows = 0;
+	let bestWidth = 1;
 	for ( const candidate of [ ',', ';', '\t' ] ) {
-		const count = first.split( candidate ).length - 1;
-		if ( count > max ) {
-			max = count;
-			best = candidate;
+		const counts = new Map< number, number >();
+		for ( const row of parseDelimited( sample, candidate ).slice( 0, 50 ) ) {
+			if ( row.length > 1 ) {
+				counts.set( row.length, ( counts.get( row.length ) ?? 0 ) + 1 );
+			}
+		}
+		for ( const [ width, rows ] of counts ) {
+			if ( rows > bestRows || ( rows === bestRows && width > bestWidth ) ) {
+				best = candidate;
+				bestRows = rows;
+				bestWidth = width;
+			}
 		}
 	}
 	return best;
+}
+
+/** Text of a CSV file: UTF-8 or UTF-16 with a mark, otherwise the Central European Windows code page of Excel. */
+export function decodeText( buffer: ArrayBuffer ): string {
+	const [ a, b ] = new Uint8Array( buffer, 0, Math.min( 2, buffer.byteLength ) );
+	if ( a === 0xff && b === 0xfe ) {
+		return new TextDecoder( 'utf-16le' ).decode( buffer );
+	}
+	try {
+		return new TextDecoder( 'utf-8', { fatal: true } ).decode( buffer );
+	} catch {
+		return new TextDecoder( 'windows-1250' ).decode( buffer );
+	}
 }
 
 /** Excel multi-line cells become <br>, because a grid input is a single line. */

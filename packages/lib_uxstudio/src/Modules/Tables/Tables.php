@@ -8,6 +8,8 @@ use Joomla\Database\ParameterType;
 use Ux1\UxStudio\Core\ApiException;
 use Ux1\UxStudio\Core\InlineHtml;
 use Ux1\UxStudio\Core\ModuleContext;
+use Ux1\UxStudio\Core\Version;
+use Ux1\UxStudio\Modules\IconLibraries\Icons;
 
 \defined('_JEXEC') or die;
 
@@ -121,7 +123,7 @@ final class Tables
         $db   = $this->ctx->db();
         $rows = $db->setQuery(
             $db->createQuery()->select($db->quoteName(['id', 'title', 'description', 'options', 'num_rows', 'num_cols', 'modified']))
-                ->from($db->quoteName('#__uxstudio_tables'))->order($db->quoteName('id') . ' DESC')->setLimit(500)
+                ->from($db->quoteName('#__uxstudio_tables'))->order($db->quoteName('id') . ' DESC')
         )->loadAssocList() ?: [];
 
         return array_map([$this, 'row'], $rows);
@@ -145,13 +147,21 @@ final class Tables
     /**
      * Creates (id 0) or updates a table from editor input.
      *
-     * @param array<string,mixed> $input {title, description, cells, options}
+     * @param array<string,mixed> $input {title, description, cells, options, modified} - modified: the version the
+     *        editor started from; a missing title, description or options keeps the stored value
      * @return array<string,mixed>
      */
     public function save(int $id, array $input): array
     {
+        // A request without its data (empty or cut body) must never empty a table.
+        if (!\is_array($input['cells'] ?? null) || !$input['cells']) {
+            throw new ApiException(Text::_('UXS_TABLES_ERR_NO_DATA'), 422, 'no_data');
+        }
         $db    = $this->ctx->db();
-        $cells = $this->sanitizeCells($input['cells'] ?? []);
+        if ($id > 0) {
+            $input += array_intersect_key((array) $this->get($id), ['title' => 1, 'description' => 1, 'options' => 1]);
+        }
+        $cells = $this->sanitizeCells($input['cells']);
         $json  = (string) json_encode($cells, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
         if (\strlen($json) > self::MAX_BYTES) {
             $this->tooLarge();
@@ -166,8 +176,11 @@ final class Tables
             'num_cols'    => \count($cells[0]),
             'modified'    => Factory::getDate()->toSql(),
         ];
+        $loaded = \is_string($input['modified'] ?? null) ? $input['modified'] : '';
         if ($id === 0) {
             $data['created'] = $data['modified'];
+        } else {
+            $data['modified'] = Version::next($loaded, $data['modified']);
         }
 
         $query = $db->createQuery();
@@ -177,16 +190,23 @@ final class Tables
             $query->bind(':' . $column, $data[$column], \is_int($data[$column]) ? ParameterType::INTEGER : ParameterType::STRING);
         }
         if ($id > 0) {
-            $query->update($db->quoteName('#__uxstudio_tables'))->where($db->quoteName('id') . ' = :id')->bind(':id', $id, ParameterType::INTEGER);
+            $query->update($db->quoteName('#__uxstudio_tables'))->where($db->quoteName('id') . ' = :id')->bind(':id', $id, ParameterType::INTEGER)
+                ->where($db->quoteName('modified') . ' = :loaded')->bind(':loaded', $loaded);
             foreach ($names as $column => $placeholder) {
                 $query->set($db->quoteName($column) . ' = ' . $placeholder);
             }
             $db->setQuery($query)->execute();
+            if ($db->getAffectedRows() === 0) {
+                throw new ApiException(Text::_('UXS_TABLES_ERR_CONFLICT'), 409, 'conflict');
+            }
         } else {
             $query->insert($db->quoteName('#__uxstudio_tables'))->columns($db->quoteName(array_keys($names)))->values(implode(', ', $names));
             $db->setQuery($query)->execute();
             $id = (int) $db->insertid();
         }
+
+        // Icons written into cells are fetched now, as when an article is saved.
+        Icons::fetch($this->ctx, $json);
 
         return (array) $this->get($id);
     }

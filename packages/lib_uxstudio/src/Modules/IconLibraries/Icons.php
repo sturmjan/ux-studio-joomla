@@ -5,6 +5,7 @@ namespace Ux1\UxStudio\Modules\IconLibraries;
 use Joomla\CMS\Log\Log;
 use Ux1\UxStudio\Core\Kernel;
 use Ux1\UxStudio\Core\ModuleContext;
+use Ux1\UxStudio\Core\Shortcodes;
 
 \defined('_JEXEC') or die;
 
@@ -38,6 +39,56 @@ final class Icons
 
             return '';
         }
+    }
+
+    /** {uxsicon lucide:house size=24 color=#000000 label="Home" class=x} in HTML; unchanged while the module is off. */
+    public static function replace(string $html): string
+    {
+        if (stripos($html, '{uxsicon') === false || !Kernel::instance()->registry()->isEnabled('icon-libraries')) {
+            return $html;
+        }
+
+        return Shortcodes::replace(
+            $html,
+            '\{uxsicon\s+([a-z\-]+:[a-z0-9_\-]+)([^{}]{0,500})\}',
+            static fn (array $m): string => self::render(strtolower($m[1]), self::attributes($m[2]))
+        );
+    }
+
+    /**
+     * Downloads the icons named in saved content that the site does not have yet. Only for users who may add media.
+     * Never throws: saving the content must not fail because of an icon.
+     */
+    public static function fetch(ModuleContext $ctx, string $text): void
+    {
+        try {
+            $user = $ctx->app()->getIdentity();
+            if (stripos($text, '{uxsicon') === false || !preg_match_all('#\{uxsicon\s+([a-z\-]+:[a-z0-9_\-]+)#i', $text, $m)
+                || !$user || !$user->authorise('core.create', 'com_media') || !$ctx->kernel()->registry()->isEnabled('icon-libraries')) {
+                return;
+            }
+            $store = new IconStore($ctx->db());
+            // The limit applies to what is missing, so every save gets further.
+            foreach (\array_slice(array_diff(array_unique(array_map('strtolower', $m[1])), $store->refs()), 0, 20) as $ref) {
+                if (Catalog::has($ref)) {
+                    $store->add($ref);
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::add('icons: ' . $e->getMessage(), Log::WARNING, 'uxstudio');
+        }
+    }
+
+    /** @return array<string,string> */
+    private static function attributes(string $source): array
+    {
+        $out = [];
+        preg_match_all('#(size|color|label|class)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\']+))#i', html_entity_decode($source, ENT_QUOTES | ENT_HTML5, 'UTF-8'), $found, PREG_SET_ORDER);
+        foreach ($found as $m) {
+            $out[strtolower($m[1])] = ($m[2] ?? '') !== '' ? $m[2] : (($m[3] ?? '') !== '' ? $m[3] : ($m[4] ?? ''));
+        }
+
+        return $out;
     }
 
     /**

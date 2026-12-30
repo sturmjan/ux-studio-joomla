@@ -349,6 +349,13 @@ final class Settings
                     return \is_string($previous) ? $previous : '';
                 }
 
+                if ($value !== '' && !empty($field['pattern'])) {
+                    $value = trim($value);
+                    if (!preg_match((string) $field['pattern'], $value)) {
+                        throw new ApiException(Text::_((string) ($field['pattern_error'] ?? 'JLIB_FORM_VALIDATE_FIELD_INVALID')), 422, 'invalid_value');
+                    }
+                }
+
                 return $value === '' ? '' : Crypto::encrypt($value);
 
             case 'media':

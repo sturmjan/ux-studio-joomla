@@ -9,7 +9,7 @@ use Ux1\UxStudio\Core\ModuleContext;
 
 \defined('_JEXEC') or die;
 
-/** Address search of the editor: Mapy.com, then Google (when there is a key), then OpenStreetMap Nominatim. */
+/** Address search of the editor: Mapy.com, then Google (only with a server key), then OpenStreetMap Nominatim. */
 final class Geocoder
 {
     public function __construct(private ModuleContext $ctx)
@@ -32,7 +32,7 @@ final class Geocoder
                 ]);
             }
         }
-        if (($key = $maps->key('google')) !== '') {
+        if (($key = trim((string) $this->ctx->setting('google_server_key', ''))) !== '') {
             $body = $this->json('https://maps.googleapis.com/maps/api/geocode/json?' . http_build_query(['address' => $query, 'key' => $key, 'language' => $lang]));
             if (($body['status'] ?? '') === 'OK') {
                 return $this->results((array) $body['results'], static fn (array $i): array => [

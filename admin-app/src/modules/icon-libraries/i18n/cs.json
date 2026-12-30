@@ -40,5 +40,6 @@
 	"Next": "Další",
 	"{a} to {b} of {n}": "{a} až {b} z {n}",
 	"Libraries": "Knihovny",
-	"My icons": "Moje ikony"
+	"My icons": "Moje ikony",
+	"Credit required on your website: {text}": "Na webu je nutné uvést autora: {text}"
 }

@@ -10,6 +10,7 @@ use Ux1\UxStudio\Core\BaseModule;
 use Ux1\UxStudio\Core\Hooks;
 use Ux1\UxStudio\Core\ModuleContext;
 use Ux1\UxStudio\Core\RateLimiter;
+use Ux1\UxStudio\Core\Shortcodes;
 
 \defined('_JEXEC') or die;
 
@@ -52,10 +53,10 @@ final class Module extends BaseModule
             if (!isset($item->$prop) || !\is_string($item->$prop) || stripos($item->$prop, '{uxsmap') === false) {
                 continue;
             }
-            $item->$prop = (string) preg_replace_callback(
-                '#(<p>\s*)?\{uxsmap\s+(?:id\s*=\s*)?(\d+)(?:\s+height\s*=\s*(\d+))?\s*\}(\s*</p>)?#i',
-                fn (array $m): string => Renderer::render($this->ctx(), (int) $m[2], (int) ($m[3] ?? 0)),
-                $item->$prop
+            $item->$prop = Shortcodes::replace(
+                $item->$prop,
+                '(<p>\s*)?\{uxsmap\s+(?:id\s*=\s*)?(\d+)(?:\s+height\s*=\s*(\d+))?\s*\}(\s*</p>)?',
+                fn (array $m): string => Shortcodes::block(Renderer::render($this->ctx(), (int) $m[2], (int) ($m[3] ?? 0)), $m[1], $m[4] ?? '')
             );
         }
     }
@@ -66,8 +67,11 @@ final class Module extends BaseModule
             ['key' => 'default_provider', 'type' => 'select', 'label' => 'UXS_MAPS_SET_PROVIDER', 'help' => 'UXS_MAPS_SET_PROVIDER_HELP', 'default' => 'osm',
              'options' => ['osm' => 'OpenStreetMap', 'mapy' => 'Mapy.com', 'mapbox' => 'Mapbox', 'google' => 'Google Maps']],
             ['key' => 'mapy_api_key', 'type' => 'password', 'label' => 'UXS_MAPS_SET_MAPY', 'help' => 'UXS_MAPS_SET_MAPY_HELP'],
-            ['key' => 'mapbox_token', 'type' => 'password', 'label' => 'UXS_MAPS_SET_MAPBOX', 'help' => 'UXS_MAPS_SET_MAPBOX_HELP'],
+            ['key' => 'mapbox_token', 'type' => 'password', 'label' => 'UXS_MAPS_SET_MAPBOX', 'help' => 'UXS_MAPS_SET_MAPBOX_HELP',
+             'pattern' => Maps::MAPBOX_PUBLIC, 'pattern_error' => 'UXS_MAPS_ERR_MAPBOX_TOKEN'],
             ['key' => 'google_api_key', 'type' => 'password', 'label' => 'UXS_MAPS_SET_GOOGLE', 'help' => 'UXS_MAPS_SET_GOOGLE_HELP'],
+            // Used by the server only (address search), never sent to a browser.
+            ['key' => 'google_server_key', 'type' => 'password', 'label' => 'UXS_MAPS_SET_GOOGLE_SERVER', 'help' => 'UXS_MAPS_SET_GOOGLE_SERVER_HELP'],
             ['key' => 'google_map_id', 'type' => 'text', 'label' => 'UXS_MAPS_SET_MAP_ID', 'help' => 'UXS_MAPS_SET_MAP_ID_HELP', 'default' => '', 'maxlength' => 100],
             ['key' => 'default_color', 'type' => 'color', 'label' => 'UXS_MAPS_SET_COLOR', 'default' => '#d63638'],
             ['key' => 'default_height', 'type' => 'number', 'label' => 'UXS_MAPS_SET_HEIGHT', 'default' => 450, 'min' => 150, 'max' => 2000],
@@ -122,6 +126,7 @@ final class Module extends BaseModule
             'styles'           => Maps::STYLES,
             'default_provider' => $maps->resolve('default'),
             'defaults'         => $maps->defaults(),
+            'max_markers'      => Maps::MAX_MARKERS,
             'opening_hours'    => $maps->locationMarkers() !== [],
         ];
     }
@@ -152,7 +157,9 @@ final class Module extends BaseModule
 
     public function locationMarkers(ApiRequest $r): array
     {
-        return ['markers' => (new Maps($this->ctx()))->locationMarkers()];
+        $markers = (new Maps($this->ctx()))->locationMarkers();
+
+        return ['markers' => \array_slice($markers, 0, Maps::MAX_MARKERS), 'truncated' => \count($markers) > Maps::MAX_MARKERS];
     }
 
     public function geocode(ApiRequest $r): array

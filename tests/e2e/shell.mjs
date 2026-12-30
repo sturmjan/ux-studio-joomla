@@ -302,8 +302,16 @@ async function phaseGrid(browser, site, c, lang) {
 		const posts = [];
 		const onReq = (rq) => rq.method() === 'POST' && /core\/modules\/hello-check/.test(rq.url()) && posts.push(rq.postData());
 		page.on('request', onReq);
+		// The first request is answered late, so the other two clicks surely arrive while it is pending.
+		const slow = (url) => /core(\/|%2F)modules(\/|%2F)hello-check/.test(url.toString());
+		await page.route(slow, async (route) => {
+			await sleep(1500);
+			await route.continue();
+		});
+		await page.waitForFunction((el) => !el.disabled, await sw2.elementHandle());
 		await sw2.click({ clickCount: 3, delay: 30 });
-		await sleep(2500);
+		await sleep(3500);
+		await page.unroute(slow);
 		page.off('request', onReq);
 		const dbNow = moduleOn(site, 'hello-check');
 		const uiNow = (await sw2.getAttribute('aria-pressed')) === 'true' ? '1' : '0';

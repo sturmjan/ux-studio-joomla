@@ -8,6 +8,7 @@ use Ux1\UxStudio\Core\ApiException;
 use Ux1\UxStudio\Core\ApiRequest;
 use Ux1\UxStudio\Core\BaseModule;
 use Ux1\UxStudio\Core\ModuleContext;
+use Ux1\UxStudio\Core\Shortcodes;
 
 \defined('_JEXEC') or die;
 
@@ -35,10 +36,10 @@ final class Module extends BaseModule
             if (!isset($item->$prop) || !\is_string($item->$prop) || stripos($item->$prop, '{uxstable') === false) {
                 continue;
             }
-            $item->$prop = (string) preg_replace_callback(
-                '#(<p>\s*)?\{uxstable\s+(?:id\s*=\s*)?(\d+)\s*\}(\s*</p>)?#i',
-                fn (array $m): string => Renderer::render($this->ctx(), (int) $m[2]),
-                $item->$prop
+            $item->$prop = Shortcodes::replace(
+                $item->$prop,
+                '(<p>\s*)?\{uxstable\s+(?:id\s*=\s*)?(\d+)\s*\}(\s*</p>)?',
+                fn (array $m): string => Shortcodes::block(Renderer::render($this->ctx(), (int) $m[2]), $m[1], $m[3] ?? '')
             );
         }
     }
@@ -111,6 +112,7 @@ final class Module extends BaseModule
     {
         $table = $this->requireTable((int) $r->param('id'));
         $table['title'] = Text::sprintf('UXS_TABLES_COPY_OF', $table['title']);
+        unset($table['modified']);
 
         return ['table' => $this->tables()->save(0, $table)];
     }

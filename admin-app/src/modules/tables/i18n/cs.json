@@ -68,5 +68,7 @@
 	"New table from CSV": "Nová tabulka z CSV",
 	"No tables yet. Create one and paste its shortcode into an article.": "Zatím žádné tabulky. Vytvořte tabulku a její zkratku vložte do článku.",
 	"Tables": "Tabulky",
-	"Settings": "Nastavení"
+	"Settings": "Nastavení",
+	"Overwrite it with what you have here? If not, your work stays on screen.": "Přepsat ji tím, co máte tady? Pokud ne, rozdělaná práce zůstane na obrazovce.",
+	"Overwrite": "Přepsat"
 }

@@ -78,6 +78,26 @@ final class Detector
         return $result;
     }
 
+    /**
+     * Address of this site that may be requested: live_site, otherwise the one an authenticated administrator scanned
+     * from. Never the Host header of an arbitrary request - the fetch is allowed to reach private addresses.
+     */
+    public function base(): string
+    {
+        $live = trim((string) $this->ctx->app()->get('live_site', ''));
+        $base = $live !== '' ? $live : (string) $this->ctx->store()->get('root', '');
+
+        return $base === '' ? '' : rtrim($base, '/') . '/';
+    }
+
+    /** Only for the administrator API (logged in, CSRF token checked). */
+    public function rememberRoot(): void
+    {
+        if (trim((string) $this->ctx->app()->get('live_site', '')) === '') {
+            $this->ctx->store()->set('root', Uri::root());
+        }
+    }
+
     /** @return array{time:int,pages:array<int,array{url:string,ok:bool}>,found:array<string,array<string,string[]>>}|null */
     public function last(): ?array
     {
@@ -154,7 +174,7 @@ final class Detector
     public function owner(string $url): string
     {
         $host = (string) parse_url($url, PHP_URL_HOST);
-        if ($host !== '' && strcasecmp($host, Uri::getInstance()->getHost()) !== 0) {
+        if ($host !== '' && strcasecmp($host, (string) parse_url($this->base(), PHP_URL_HOST)) !== 0) {
             return $host;
         }
         if (preg_match('#/(?:media/)?templates/(?:site/|administrator/)?([^/?]+)/#i', $url, $m)) {
@@ -175,8 +195,8 @@ final class Detector
     {
         $host = (string) parse_url($url, PHP_URL_HOST);
         $path = rawurldecode((string) parse_url($url, PHP_URL_PATH));
-        $root = rtrim(Uri::root(true), '/') . '/';
-        if (($host !== '' && strcasecmp($host, Uri::getInstance()->getHost()) !== 0) || !str_starts_with($path, $root)
+        $root = rtrim((string) parse_url($this->base(), PHP_URL_PATH), '/') . '/';
+        if (($host !== '' && strcasecmp($host, (string) parse_url($this->base(), PHP_URL_HOST)) !== 0) || !str_starts_with($path, $root)
             || preg_match('#(^|[/\\\\])\.\.([/\\\\]|$)|\x00#', $path) || strtolower(substr($path, -4)) !== '.css') {
             return '';
         }
@@ -208,8 +228,12 @@ final class Detector
      */
     private function targets(): array
     {
-        $db    = $this->ctx->db();
-        $urls  = [Uri::root() . 'index.php'];
+        $db   = $this->ctx->db();
+        $base = $this->base();
+        if ($base === '') {
+            return [];
+        }
+        $urls  = [$base . 'index.php'];
         $menus = $db->setQuery(
             $db->createQuery()->select($db->quoteName(['id', 'link', 'alias']))->from($db->quoteName('#__menu'))
                 ->where($db->quoteName('client_id') . ' = 0')->where($db->quoteName('published') . ' = 1')->where($db->quoteName('access') . ' = 1')
@@ -218,14 +242,14 @@ final class Detector
                 ->setLimit(2)
         )->loadAssocList() ?: [];
         foreach ($menus as $menu) {
-            $urls[] = Uri::root() . $menu['link'] . '&Itemid=' . (int) $menu['id'];
+            $urls[] = $base . $menu['link'] . '&Itemid=' . (int) $menu['id'];
         }
         $article = $db->setQuery(
             $db->createQuery()->select($db->quoteName(['id', 'catid']))->from($db->quoteName('#__content'))
                 ->where($db->quoteName('state') . ' = 1')->where($db->quoteName('access') . ' = 1')->order($db->quoteName('id') . ' DESC')->setLimit(1)
         )->loadAssoc();
         if ($article) {
-            $urls[] = Uri::root() . 'index.php?option=com_content&view=article&id=' . (int) $article['id'] . '&catid=' . (int) $article['catid'];
+            $urls[] = $base . 'index.php?option=com_content&view=article&id=' . (int) $article['id'] . '&catid=' . (int) $article['catid'];
         }
 
         return array_values(array_unique($urls));

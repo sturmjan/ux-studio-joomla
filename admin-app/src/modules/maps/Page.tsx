@@ -8,7 +8,7 @@ import { ArrowLeft, Copy, Crosshair, MapPin, MapPinPlus, Pencil, Plus, Search, T
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import './maps.css';
-import { api, queryClient, type ModuleInfo } from '../../app/api';
+import { ApiError, api, queryClient, type ModuleInfo } from '../../app/api';
 import { createT } from '../../app/i18n';
 import { SettingsPanel } from '../../app/SettingsForm';
 import { DataTable, Loading, TabPanel, Tabs, confirm, pushToast, type Column } from '../../app/ui';
@@ -43,8 +43,8 @@ interface MapConfig {
 	markers: Marker[];
 }
 
-type MapItem = { id: number; title: string; config: MapConfig; shortcode: string };
-type Draft = { id: number; title: string; config: MapConfig };
+type MapItem = { id: number; title: string; modified: string; config: MapConfig; shortcode: string };
+type Draft = { id: number; title: string; modified: string; config: MapConfig };
 
 interface EditorConfig {
 	keys: Record< Provider, string >;
@@ -53,6 +53,7 @@ interface EditorConfig {
 	default_provider: Provider;
 	defaults: MapConfig;
 	opening_hours: boolean;
+	max_markers: number;
 }
 
 interface Place {
@@ -80,6 +81,12 @@ function pinIcon( color: string, active: boolean ): L.DivIcon {
 		iconSize: [ 30 * size, 40 * size ],
 		iconAnchor: [ 15 * size, 40 * size ],
 	} );
+}
+
+/** Coordinates of the preview with the longitude of a repeated world copy brought back to -180..180. */
+function place( lat: number, lng: number ): { lat: number; lng: number } {
+	const p = L.latLng( lat, lng ).wrap();
+	return { lat: Number( p.lat.toFixed( 7 ) ), lng: Number( p.lng.toFixed( 7 ) ) };
 }
 
 /** Tile layer of the preview. Google has no Leaflet tiles, OpenStreetMap stands in. */
@@ -148,9 +155,11 @@ function Preview( { ec, provider, style, config, active, addMode, focus, onAdd, 
 			const c = m.getCenter();
 			handlers.current.onView( { lat: c.lat, lng: c.lng, zoom: m.getZoom() } );
 		} );
-		const timer = window.setTimeout( () => m.invalidateSize(), 50 );
+		// Also after the tab with the editor was hidden and shown again.
+		const resize = new ResizeObserver( () => m.invalidateSize() );
+		resize.observe( el.current );
 		return () => {
-			window.clearTimeout( timer );
+			resize.disconnect();
 			m.remove();
 			map.current = null;
 		};
@@ -208,6 +217,8 @@ function Editor( { initial, ec, onClose }: { initial: Draft; ec: EditorConfig; o
 	const [ results, setResults ] = useState< Place[] >( [] );
 	const [ focus, setFocus ] = useState< Focus >( null );
 	const view = useRef( { ...initial.config.center, zoom: initial.config.zoom } );
+	const latest = useRef( initial );
+	latest.current = draft;
 
 	const cfg = draft.config;
 	const provider: Provider = cfg.provider === 'default' || ! ec.available[ cfg.provider ] ? ( cfg.provider === 'default' ? ec.default_provider : 'osm' ) : cfg.provider;
@@ -224,21 +235,52 @@ function Editor( { initial, ec, onClose }: { initial: Draft; ec: EditorConfig; o
 		setDirty( true );
 	};
 	const addMarker = ( lat: number, lng: number, title = '' ): void => {
-		patch( { markers: [ ...cfg.markers, { lat: Number( lat.toFixed( 7 ) ), lng: Number( lng.toFixed( 7 ) ), title, text: '', color: cfg.markers[ cfg.markers.length - 1 ]?.color ?? DEFAULT_COLOR, url: '' } ] } );
+		if ( cfg.markers.length >= ec.max_markers ) {
+			setAddMode( false );
+			pushToast( 'error', t( 'A map can have at most {n} pins.', { n: ec.max_markers } ) );
+			return;
+		}
+		patch( { markers: [ ...cfg.markers, { ...place( lat, lng ), title, text: '', color: cfg.markers[ cfg.markers.length - 1 ]?.color ?? DEFAULT_COLOR, url: '' } ] } );
 		setActive( cfg.markers.length );
 		setAddMode( false );
 	};
 
 	const save = useMutation( {
-		mutationFn: () => api.post< { map: MapItem } >( draft.id ? `maps/map/${ draft.id }` : 'maps/map', { title: draft.title, config: draft.config } ),
-		onSuccess: ( { map } ) => {
-			setDraft( { id: map.id, title: map.title, config: map.config } );
-			setDirty( false );
+		mutationFn: ( sent: Draft ) => api.post< { map: MapItem } >( sent.id ? `maps/map/${ sent.id }` : 'maps/map', { title: sent.title, config: sent.config, modified: sent.modified } ),
+		onSuccess: ( { map }, sent ) => {
+			// What was typed while the request ran stays and remains unsaved.
+			const unchanged = latest.current === sent;
+			setDraft( ( d ) => ( unchanged ? { id: map.id, title: map.title, modified: map.modified, config: map.config } : { ...d, id: map.id, modified: map.modified } ) );
+			setDirty( ! unchanged );
 			void queryClient.invalidateQueries( { queryKey: [ 'maps', 'list' ] } );
 			pushToast( 'success', t( 'Map saved.' ) );
 		},
-		onError: errorToast,
+		onError: ( e, sent ) => {
+			if ( e instanceof ApiError && e.status === 409 ) {
+				void overwrite( e.message, sent.id );
+			} else {
+				errorToast( e );
+			}
+		},
 	} );
+	/** Saved elsewhere in the meantime: the work on screen stays, overwriting needs a confirmation. */
+	const overwrite = async ( message: string, id: number ): Promise< void > => {
+		if ( ! ( await confirm( { message: `${ message } ${ t( 'Overwrite it with what you have here? If not, your work stays on screen.' ) }`, confirmLabel: t( 'Overwrite' ), danger: true } ) ) ) {
+			return;
+		}
+		try {
+			const { maps } = await api.get< { maps: MapItem[] } >( 'maps/list' );
+			const current = maps.find( ( m ) => m.id === id );
+			if ( current ) {
+				const next = { ...latest.current, modified: current.modified };
+				latest.current = next; // the save response is compared with exactly what was sent
+				setDraft( next );
+				save.mutate( next );
+			}
+		} catch ( e ) {
+			errorToast( e );
+		}
+	};
 	const search = useMutation( {
 		mutationFn: () => api.get< { results: Place[] } >( 'maps/geocode', { q: query.trim() } ),
 		onSuccess: ( found ) => {
@@ -280,7 +322,7 @@ function Editor( { initial, ec, onClose }: { initial: Draft; ec: EditorConfig; o
 						<Copy size={ 14 } aria-hidden="true" /> <code>{ shortcode }</code>
 					</button>
 				) : null }
-				<button type="button" className="uxs-btn uxs-btn--primary" disabled={ save.isPending } onClick={ () => save.mutate() }>
+				<button type="button" className="uxs-btn uxs-btn--primary" disabled={ save.isPending } onClick={ () => save.mutate( draft ) }>
 					{ t( 'Save map' ) }
 				</button>
 			</div>
@@ -306,7 +348,7 @@ function Editor( { initial, ec, onClose }: { initial: Draft; ec: EditorConfig; o
 						<button type="button" className="uxs-btn" disabled={ ! query.trim() || search.isPending } onClick={ () => search.mutate() }>
 							<Search size={ 14 } aria-hidden="true" /> { t( 'Search' ) }
 						</button>
-						<button type="button" className={ `uxs-btn${ addMode ? ' uxs-btn--primary' : '' }` } aria-pressed={ addMode } onClick={ () => setAddMode( ! addMode ) }>
+						<button type="button" className={ `uxs-btn${ addMode ? ' uxs-btn--primary' : '' }` } aria-pressed={ addMode } disabled={ cfg.markers.length >= ec.max_markers } onClick={ () => setAddMode( ! addMode ) }>
 							<MapPinPlus size={ 14 } aria-hidden="true" /> { addMode ? t( 'Click the map…' ) : t( 'Add pin' ) }
 						</button>
 					</div>
@@ -340,7 +382,7 @@ function Editor( { initial, ec, onClose }: { initial: Draft; ec: EditorConfig; o
 						addMode={ addMode }
 						focus={ focus }
 						onAdd={ addMarker }
-						onMove={ ( i, lat, lng ) => setMarker( i, { lat: Number( lat.toFixed( 7 ) ), lng: Number( lng.toFixed( 7 ) ) } ) }
+						onMove={ ( i, lat, lng ) => setMarker( i, place( lat, lng ) ) }
 						onSelect={ setActive }
 						onView={ ( v ) => {
 							view.current = v;
@@ -355,6 +397,7 @@ function Editor( { initial, ec, onClose }: { initial: Draft; ec: EditorConfig; o
 
 				<div>
 					<h3>{ tn( '{n} pin', '{n} pins', cfg.markers.length ) }</h3>
+					<p className="uxs-form__help">{ t( '{n} of {max} pins used.', { n: cfg.markers.length, max: ec.max_markers } ) }</p>
 					{ ! cfg.markers.length ? <p className="uxs-form__help">{ t( 'Add the first pin by searching an address or clicking the map.' ) }</p> : null }
 					<ul className="uxs-maps-list">
 						{ cfg.markers.map( ( m, i ) => (
@@ -471,7 +514,7 @@ function Editor( { initial, ec, onClose }: { initial: Draft; ec: EditorConfig; o
 									type="button"
 									className="uxs-btn uxs-btn--small"
 									onClick={ () => {
-										patch( { center: { lat: Number( view.current.lat.toFixed( 7 ) ), lng: Number( view.current.lng.toFixed( 7 ) ) }, zoom: view.current.zoom } );
+										patch( { center: place( view.current.lat, view.current.lng ), zoom: view.current.zoom } );
 										pushToast( 'success', t( 'The current view will be used.' ) );
 									} }
 								>
@@ -512,10 +555,13 @@ function MapsTab(): JSX.Element {
 		onError: errorToast,
 	} );
 	const fromLocations = useMutation( {
-		mutationFn: () => api.get< { markers: Array< Pick< Marker, 'lat' | 'lng' | 'title' | 'text' > > } >( 'maps/location-markers' ),
-		onSuccess: ( { markers } ) => {
+		mutationFn: () => api.get< { markers: Array< Pick< Marker, 'lat' | 'lng' | 'title' | 'text' > >; truncated: boolean } >( 'maps/location-markers' ),
+		onSuccess: ( { markers, truncated } ) => {
+			if ( truncated && ec.data ) {
+				pushToast( 'error', t( 'There are more locations than a map can hold. Only the first {n} were added.', { n: ec.data.max_markers } ) );
+			}
 			if ( ec.data ) {
-				setEditing( { id: 0, title: t( 'Our branches' ), config: { ...ec.data.defaults, markers: markers.map( ( m ) => ( { ...m, color: DEFAULT_COLOR, url: '' } ) ) } } );
+				setEditing( { id: 0, title: t( 'Our branches' ), modified: '', config: { ...ec.data.defaults, markers: markers.map( ( m ) => ( { ...m, color: DEFAULT_COLOR, url: '' } ) ) } } );
 			}
 		},
 		onError: errorToast,
@@ -531,7 +577,7 @@ function MapsTab(): JSX.Element {
 		return <Editor key={ editing.id || 'new' } initial={ editing } ec={ ec.data } onClose={ () => setEditing( null ) } />;
 	}
 
-	const open = ( m: MapItem ): void => setEditing( { id: m.id, title: m.title, config: m.config } );
+	const open = ( m: MapItem ): void => setEditing( { id: m.id, title: m.title, modified: m.modified, config: m.config } );
 	const columns: Column< MapItem >[] = [
 		{ key: 'title', header: t( 'Name' ), sortable: true, render: ( r ) => <strong>{ r.title }</strong> },
 		{ key: 'shortcode', header: t( 'Shortcode' ), render: ( r ) => <code>{ r.shortcode }</code> },
@@ -566,7 +612,7 @@ function MapsTab(): JSX.Element {
 	return (
 		<>
 			<div className="uxs-actions" style={ { marginBottom: 'var(--uxs-sp-4)' } }>
-				<button type="button" className="uxs-btn uxs-btn--primary" onClick={ () => setEditing( { id: 0, title: '', config: ec.data.defaults } ) }>
+				<button type="button" className="uxs-btn uxs-btn--primary" onClick={ () => setEditing( { id: 0, title: '', modified: '', config: ec.data.defaults } ) }>
 					<Plus size={ 14 } aria-hidden="true" /> { t( 'New map' ) }
 				</button>
 				{ ec.data.opening_hours ? (
@@ -582,22 +628,30 @@ function MapsTab(): JSX.Element {
 
 export default function Page( { module }: { module: ModuleInfo } ): JSX.Element {
 	const [ tab, setTab ] = useState( 'maps' );
+	const open = ( id: string ): void => {
+		setTab( id );
+		if ( id === 'maps' ) {
+			void queryClient.invalidateQueries( { queryKey: [ 'maps', 'config' ] } ); // keys may have changed
+		}
+	};
 	return (
 		<>
 			<Tabs
 				label={ module.name }
 				active={ tab }
-				onChange={ setTab }
+				onChange={ open }
 				items={ [
 					{ id: 'maps', label: t( 'Maps' ) },
 					{ id: 'settings', label: t( 'Settings' ) },
 				] }
 			/>
-			{ tab === 'maps' ? (
+			{ /* Stays mounted: switching tabs must not throw away an unsaved map. */ }
+			<div hidden={ tab !== 'maps' }>
 				<TabPanel id="maps">
 					<MapsTab />
 				</TabPanel>
-			) : (
+			</div>
+			{ tab === 'maps' ? null : (
 				<TabPanel id="settings">
 					<SettingsPanel moduleId={ module.id } />
 				</TabPanel>

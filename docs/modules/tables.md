@@ -15,6 +15,7 @@ frontendový Joomla modul `packages/mod_uxstudio_table/`, assety `packages/lib_u
 
 Tabulka `#__uxstudio_tables`. Limity: 500 řádků, 50 sloupců, 20 000 znaků v buňce, 4 MB na tabulku. HTML buněk čistí server
 (`Core\InlineHtml`: odkazy, zalomení, tučné, kurzíva, span, obrázky). Úpravy `core.manage`, mazání `core.admin`.
+Souběžná úprava vrací 409, požadavek bez buněk 422. CSV se čte v UTF-8, UTF-16 i Windows-1250.
 
 ## Proti WordPress verzi chybí
 

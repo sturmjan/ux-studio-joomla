@@ -72,40 +72,21 @@ final class Module extends BaseModule
             if (!isset($item->$prop) || !\is_string($item->$prop) || stripos($item->$prop, '{uxsicon') === false) {
                 continue;
             }
-            $item->$prop = (string) preg_replace_callback(
-                '#\{uxsicon\s+([a-z\-]+:[a-z0-9_\-]+)([^{}]{0,500})\}#i',
-                static fn (array $m): string => Icons::render(strtolower($m[1]), self::attributes($m[2])),
-                $item->$prop
-            );
+            $item->$prop = Icons::replace($item->$prop);
         }
     }
 
     public function collect(Event $event): void
     {
         $item = $event->getArgument('subject') ?? $event->getArgument(1);
-        $user = $this->ctx()->app()->getIdentity();
-        if (!\is_object($item) || !$user || !$user->authorise('core.create', 'com_media')) {
+        if (!\is_object($item)) {
             return;
         }
         $text = '';
         foreach (['introtext', 'fulltext', 'content', 'description'] as $prop) {
             $text .= isset($item->$prop) && \is_string($item->$prop) ? ' ' . $item->$prop : '';
         }
-        if (stripos($text, '{uxsicon') === false || !preg_match_all('#\{uxsicon\s+([a-z\-]+:[a-z0-9_\-]+)#i', $text, $m)) {
-            return;
-        }
-        try {
-            $store = new IconStore($this->ctx()->db());
-            // The limit applies to what is missing, so every save gets further.
-            foreach (\array_slice(array_diff(array_unique(array_map('strtolower', $m[1])), $store->refs()), 0, 20) as $ref) {
-                if (Catalog::has($ref)) {
-                    $store->add($ref);
-                }
-            }
-        } catch (\Throwable $e) {
-            // Saving the content must never fail because of an icon.
-            \Joomla\CMS\Log\Log::add('icons: ' . $e->getMessage(), \Joomla\CMS\Log\Log::WARNING, 'uxstudio');
-        }
+        Icons::fetch($this->ctx(), $text);
     }
 
     public function settingsSchema(): array
@@ -151,11 +132,11 @@ final class Module extends BaseModule
             return 'The wizard has not been completed.';
         }
         $loader->refresh();
-        // Without a known address (command line without live_site) no page can be read.
-        if (PHP_SAPI === 'cli' && (string) $ctx->app()->get('live_site', '') === '') {
-            return 'Local libraries checked. The pages are not scanned from the command line without live_site.';
-        }
         $detector = new Detector($ctx);
+        // The address of the request (Host header) cannot be trusted here: live_site or the one an administrator scanned.
+        if ($detector->base() === '') {
+            return 'Local libraries checked. The pages are not scanned: no live_site and no scan by an administrator yet.';
+        }
         for ($i = 0, $step = $detector->step(true); !$step['done'] && $i < 6; $i++) {
             $step = $detector->step();
         }
@@ -184,6 +165,8 @@ final class Module extends BaseModule
                 'id'      => $id,
                 'label'   => $library['label'],
                 'license' => $library['license'],
+                // CC BY asks for credit; the licence comment is removed from the stored icons.
+                'attribution' => $id === 'font-awesome' ? 'Font Awesome Free by Fonticons, Inc. (https://fontawesome.com), CC BY 4.0' : '',
                 'full_kb' => $full ? (int) round(array_sum(array_column($full['files'], 'size')) / 1024) : null,
             ];
         }
@@ -237,7 +220,10 @@ final class Module extends BaseModule
     /** One page per call; the screen calls until "done". */
     public function scan(ApiRequest $r): array
     {
-        return (new Detector($this->ctx()))->step($r->bool('restart'));
+        $detector = new Detector($this->ctx());
+        $detector->rememberRoot();
+
+        return $detector->step($r->bool('restart'));
     }
 
     public function wizard(ApiRequest $r): array
@@ -252,15 +238,4 @@ final class Module extends BaseModule
         return $this->state($r);
     }
 
-    /** @return array<string,string> */
-    private static function attributes(string $source): array
-    {
-        $out = [];
-        preg_match_all('#(size|color|label|class)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\']+))#i', html_entity_decode($source, ENT_QUOTES | ENT_HTML5, 'UTF-8'), $found, PREG_SET_ORDER);
-        foreach ($found as $m) {
-            $out[strtolower($m[1])] = ($m[2] ?? '') !== '' ? $m[2] : (($m[3] ?? '') !== '' ? $m[3] : ($m[4] ?? ''));
-        }
-
-        return $out;
-    }
 }

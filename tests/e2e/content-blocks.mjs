@@ -65,6 +65,9 @@ async function tables(page, site, c) {
 	await page.getByRole('textbox', { name: 'Table name' }).fill(`${TAG} table`);
 	const block = 'Fruit\tPrice\tNote\nPear\t20\t<a href="javascript:alert(1)">bad</a><script>alert(2)</script>\nApple\t10\t<strong>fresh</strong>\n=1+1\t30\t<a href="https://example.com/">site</a>';
 	await paste(page.getByRole('textbox', { name: 'Cell A1' }), block);
+	await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+	await page.getByRole('tab', { name: 'Tables', exact: true }).click();
+	c.ok((await page.getByRole('textbox', { name: 'Cell A3' }).inputValue()) === 'Apple', 'tables: unsaved work survives the Settings tab');
 	c.ok((await page.getByRole('textbox', { name: 'Cell A3' }).inputValue()) === 'Apple', 'tables: block pasted from a spreadsheet fills the grid');
 	await page.getByRole('textbox', { name: 'Cell A2' }).click();
 	await button(page, 'Insert row below').click();
@@ -76,6 +79,35 @@ async function tables(page, site, c) {
 	const id = Number(sql(site, `SELECT COALESCE(MAX(id),0) FROM jos_uxstudio_tables WHERE title='${TAG} table'`));
 	const cells = id ? sql(site, `SELECT cells FROM jos_uxstudio_tables WHERE id=${id}`) : '';
 	c.ok(id > 0 && !/javascript:|<script|alert\(2\)/i.test(cells) && cells.includes('<strong>fresh</strong>'), 'tables: cells are sanitized on the server');
+
+	// Typing while the save runs, then a change made elsewhere in the meantime.
+	const slow = (u) => u.toString().includes('tables') && u.toString().includes('api.dispatch');
+	await page.route(slow, async (route) => {
+		if (route.request().method() === 'POST') await sleep(1500);
+		await route.continue();
+	});
+	await page.getByRole('textbox', { name: 'Cell B2' }).fill('21');
+	await button(page, 'Save table').click();
+	await page.getByRole('textbox', { name: 'Cell B3' }).fill('11');
+	await sleep(2500);
+	await page.unroute(slow);
+	c.ok((await page.getByRole('textbox', { name: 'Cell B3' }).inputValue()) === '11', 'tables: the save response does not overwrite text typed meanwhile');
+	const stored = api(site, 'GET', `tables/table/${id}`).data.table;
+	const other = api(site, 'POST', `tables/table/${id}`, { cells: stored.cells, modified: stored.modified });
+	c.ok(other.status === 200 && other.data.table.modified > stored.modified, 'tables: every save gets a newer version');
+	c.ok(api(site, 'POST', `tables/table/${id}`, { cells: [['old']], modified: stored.modified }).status === 409, 'tables: a stale version is refused with 409');
+	await button(page, 'Save table').click();
+	const dialog = page.getByRole('dialog');
+	await dialog.waitFor();
+	await dialog.getByRole('button', { name: 'Cancel' }).click();
+	c.ok((await page.getByRole('textbox', { name: 'Cell B3' }).inputValue()) === '11', 'tables: after a conflict the work stays on screen');
+	await button(page, 'Save table').click();
+	await dialog.getByRole('button', { name: 'Overwrite' }).click();
+	await sleep(2000);
+	c.ok(sql(site, `SELECT cells FROM jos_uxstudio_tables WHERE id=${id}`).includes('"11"'), 'tables: confirmed overwrite saves');
+	for (const body of [{}, { title: 'x' }, { cells: [] }]) {
+		c.ok(api(site, 'POST', `tables/table/${id}`, body).status === 422, `tables: POST without data is refused (${JSON.stringify(body)})`);
+	}
 
 	const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Export CSV').click()]);
 	const csv = fs.readFileSync(await download.path(), 'utf8');
@@ -95,6 +127,13 @@ async function tables(page, site, c) {
 	await page.locator('#uxs-root table tbody tr', { hasText: `${TAG} import` }).first().getByRole('button', { name: 'Delete' }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
 	c.ok(await toast(page, 'Table deleted.'), 'tables: delete with confirmation');
+
+	await button(page, 'All tables').click().catch(() => {});
+	await page.locator('#uxs-root input[type=file]').setInputFiles({ name: `${TAG} excel.csv`, mimeType: 'text/csv', buffer: Buffer.from('Ceník\r\nNázev;Cena, K\u00e8\r\nZámek;"5\r\nApartmán;2\r\n', 'latin1') /* byte 0xE8 is č in Windows-1250 */ });
+	await page.getByRole('textbox', { name: 'Cell A2' }).waitFor();
+	const value = (cell) => page.getByRole('textbox', { name: `Cell ${cell}` }).inputValue();
+	const read = [await value('A1'), await value('A2'), await value('B2'), await value('A3'), await value('B3'), await value('A4')];
+	c.ok(read.join('|') === 'Ceník|Název|Cena, Kč|Zámek|"5|Apartmán', `tables: Windows-1250 CSV with a title line and an unclosed quote (${read.join('|')})`);
 
 	const big = api(site, 'POST', 'tables/table', { title: `${TAG} big`, cells: Array.from({ length: 501 }, () => ['x']) });
 	c.ok(big.status === 422, `tables: 501 rows are refused (${big.status})`);
@@ -125,6 +164,9 @@ async function maps(page, site, c) {
 	await sleep(300);
 	const after = await latitude.inputValue();
 	c.ok(before !== after, `maps: pin moved by dragging (${before} -> ${after})`);
+	await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+	await page.getByRole('tab', { name: 'Maps', exact: true }).click();
+	c.ok((await latitude.inputValue()) === after, 'maps: unsaved work survives the Settings tab');
 	await button(page, 'Save map').click();
 	c.ok(await toast(page, 'Map saved.'), 'maps: saved through the editor');
 	await shot(page, `cbx-${site.key}-map-editor`);
@@ -135,7 +177,50 @@ async function maps(page, site, c) {
 	const geo = api(site, 'GET', 'maps/geocode?q=' + encodeURIComponent('Staroměstské náměstí, Praha'));
 	c.ok(geo.status === 200 && geo.data?.results?.length > 0, `maps: address search (${geo.status}, ${geo.data?.results?.length ?? 0} results)`);
 	c.ok(api(site, 'POST', 'maps/map', { title: `${TAG} nocsrf`, config: {} }, ['--no-csrf']).status === 403, 'maps: POST without the CSRF token is refused');
+	const marker1 = { lat: 50, lng: 375 };
+	const wrapped = api(site, 'POST', 'maps/map', { title: `${TAG} wrap`, config: { markers: [marker1] } });
+	c.ok(wrapped.data?.map.config.markers[0]?.lng === 15, 'maps: longitude of a repeated world copy is normalised');
+	const map2 = wrapped.data.map;
+	c.ok(api(site, 'POST', `maps/map/${map2.id}`, { config: { markers: [{ lat: 95, lng: 0 }] }, modified: map2.modified }).status === 422, 'maps: an invalid pin is an error, not dropped');
+	c.ok(api(site, 'POST', `maps/map/${map2.id}`, { config: { markers: Array(201).fill(marker1) }, modified: map2.modified }).status === 422, 'maps: 201 pins are refused');
+	for (const body of [{}, { title: 'x' }, { config: {} }]) {
+		c.ok(api(site, 'POST', `maps/map/${map2.id}`, body).status === 422, `maps: POST without data is refused (${JSON.stringify(body)})`);
+	}
+	c.ok(api(site, 'POST', `maps/map/${map2.id}`, { config: { markers: [] }, modified: '2000-01-01 00:00:00' }).status === 409, 'maps: a stale version is refused with 409');
+	c.ok(sql(site, `SELECT config FROM jos_uxstudio_maps WHERE id=${map2.id}`).includes('"lng":15'), 'maps: refused requests changed nothing');
 	return id;
+}
+
+/** Server keys never reach a page; only a public Mapbox token is accepted. */
+async function keys(anon, site, c, article, mapId) {
+	const rows = Object.fromEntries(['maps', 'opening-hours'].map((m) => [m, sql(site, `SELECT data FROM jos_uxstudio_settings WHERE module='${m}'`)]));
+	const page = await anon.newPage();
+	const url = `${site.url}/index.php?option=com_content&view=article&id=${article}&catid=2`;
+	const clear = { google_api_key: '', mapy_api_key: '', mapbox_token: '', google_server_key: '' };
+	try {
+		c.ok(api(site, 'POST', 'core/settings/opening-hours', { google_maps_api_key: 'LEAK-OH-GOOGLE', mapy_cz_api_key: 'LEAK-OH-MAPY' }).status === 200, 'keys: server keys of Opening Hours set');
+		for (const provider of ['google', 'mapy']) {
+			c.ok(api(site, 'POST', 'core/settings/maps', { ...clear, google_server_key: 'LEAK-SERVER', default_provider: provider }).status === 200, `keys: ${provider} without a browser key`);
+			await page.goto(url);
+			const html = await page.content();
+			c.ok(html.includes('data-uxs-map') && !html.includes('LEAK-') && html.includes('"provider":"osm"'.replace(/"/g, '&quot;')), `keys: no server key in the page, OpenStreetMap drawn (${provider})`);
+		}
+		const config = JSON.stringify(api(site, 'GET', 'maps/config').data);
+		c.ok(!config.includes('LEAK-'), 'keys: maps/config returns no server key');
+		const secret = api(site, 'POST', 'core/settings/maps', { mapbox_token: 'sk.LEAK-SECRET' });
+		c.ok(secret.status === 422 && /pk\./.test(secret.error?.message ?? ''), `keys: secret Mapbox token refused (${secret.status} ${secret.error?.message})`);
+		c.ok(api(site, 'POST', 'core/settings/maps', { mapbox_token: 'pk.PUBLIC-TOKEN', google_api_key: 'BROWSER-KEY', default_provider: 'mapbox' }).status === 200, 'keys: public token accepted');
+		await page.goto(url);
+		const html = await page.content();
+		c.ok(html.includes('pk.PUBLIC-TOKEN') && !html.includes('LEAK-'), 'keys: the public token is used, nothing secret printed');
+	} finally {
+		api(site, 'POST', 'core/settings/maps', { ...clear, default_provider: 'osm' });
+		for (const [module, data] of Object.entries(rows)) {
+			if (data) sql(site, `UPDATE jos_uxstudio_settings SET data='${data.replace(/\\\\/g, '\\').replace(/\\/g, '\\\\').replace(/'/g, "''")}' WHERE module='${module}'`);
+			else sql(site, `DELETE FROM jos_uxstudio_settings WHERE module='${module}'`);
+		}
+		await page.close();
+	}
 }
 
 async function icons(page, site, c) {
@@ -200,7 +285,10 @@ async function createModule(page, site, type, param, value) {
 }
 
 async function frontend(anon, admin, site, c, ids) {
-	const html = `<p>Intro before.</p><p>{uxstable ${ids.table}}</p><p>{uxsmap ${ids.map} height=320}</p><p>Icon {uxsicon ${ids.icon} size=32 color=#ff0000 label="Home"} inline.</p><p>{uxstable 99999}{uxsmap 99999}</p><p>Outro after.</p>`;
+	const sortRows = [['Name', 'Date', 'Amount'], ['Zámek 1', '1. 12. 2024', '1.234.567'], ['Apartmán 2', '2023-05-01', '999 Kč'], ['Chata 3', '15.1.2025', '12 000']];
+	ids.sort = api(site, 'POST', 'tables/table', { title: `${TAG} sort`, cells: sortRows, options: { head: true, sort: true } }).data.table.id;
+	const icon = api(site, 'POST', 'tables/table', { title: `${TAG} icon`, cells: [['{uxsicon lucide:house label="CellIcon"}']], options: { head: false } }).data.table.id;
+	const html = `<p>Sorted:</p><p>{uxstable ${ids.sort}}</p><p>{uxstable ${icon}}</p><pre>{uxstable ${ids.table}} {uxsmap ${ids.map}} {uxsicon ${ids.icon}}</pre><p><code>{uxsmap ${ids.map}}</code> <a title="{uxsicon ${ids.icon}}" href="#x">attr</a></p><p>Intro before.</p><p>{uxstable ${ids.table}}</p><p>{uxsmap ${ids.map} height=320}</p><p>Icon {uxsicon ${ids.icon} size=32 color=#ff0000 label="Home"} inline.</p><p>{uxstable 99999}{uxsmap 99999}</p><p>Outro after.</p>`;
 	const article = await createArticle(admin, site, html);
 	c.ok(article > 0, `front: article with the shortcodes created (${article})`);
 	c.ok((await createModule(admin, site, 'UX1 Studio - Map', 'map_id', ids.map)) > 0, 'front: map module created in com_modules');
@@ -218,8 +306,28 @@ async function frontend(anon, admin, site, c, ids) {
 	await page.goto(url);
 	await page.waitForLoadState('networkidle').catch(() => {});
 	const body = await page.content();
-	c.ok(body.includes('Intro before.') && body.includes('Outro after.') && !/\{uxs(table|map|icon)/.test(body), 'front: shortcodes replaced, unknown ids print nothing');
-	c.ok((await page.locator('table', { hasText: 'Fruit' }).count()) === 2, 'front: table in the article and in the module');
+	const outside = await page.locator('main').evaluate((el) => {
+		const copy = el.cloneNode(true);
+		copy.querySelectorAll('pre, code').forEach((n) => n.remove());
+		return copy.textContent;
+	});
+	c.ok(body.includes('Intro before.') && body.includes('Outro after.') && !/\{uxs(table|map|icon)/.test(outside), 'front: shortcodes replaced, unknown ids print nothing');
+	const examples = await page.locator('pre').first().innerText();
+	c.ok(/\{uxstable/.test(examples) && /\{uxsmap/.test(examples) && /\{uxsicon/.test(examples) && /\{uxsmap/.test(await page.locator('main code').first().innerText()), 'front: shortcodes in pre and code stay text');
+	c.ok((await page.locator('a[href="#x"]').getAttribute('title')) === `{uxsicon ${ids.icon}}`, 'front: shortcode in an attribute stays');
+	c.ok((await page.locator('td svg[aria-label="CellIcon"]').count()) === 1, 'front: icon shortcode in a table cell is drawn');
+	const sortTable = page.locator('table', { hasText: 'Zámek 1' });
+	const order = async (column) => {
+		await sortTable.locator('thead th').nth(column).locator('button').click();
+		return (await sortTable.locator('tbody tr td:first-child').allInnerTexts()).join(',');
+	};
+	const byName = await order(0);
+	const byDate = await order(1);
+	const byAmount = await order(2);
+	c.ok(byName === 'Apartmán 2,Chata 3,Zámek 1', `front: names with numbers sort as text (${byName})`);
+	c.ok(byDate === 'Apartmán 2,Zámek 1,Chata 3', `front: Czech and ISO dates sort by date (${byDate})`);
+	c.ok(byAmount === 'Apartmán 2,Chata 3,Zámek 1', `front: amounts with thousands separators (${byAmount})`);
+	c.ok((await page.locator('table.uxs-tbl', { hasText: 'Fruit' }).count()) === 2, 'front: table in the article and in the module');
 	await page.locator('.uxs-map').first().scrollIntoViewIfNeeded();
 	await page.locator('.uxs-map .leaflet-marker-icon').first().waitFor({ timeout: 15000 }).catch(() => {});
 	c.ok((await page.locator('.uxs-map.leaflet-container').count()) === 2, 'front: both maps (shortcode and module) started');
@@ -255,6 +363,8 @@ async function frontend(anon, admin, site, c, ids) {
 	const css = href ? await page.request.get(new URL(href, url).toString()) : null;
 	c.ok(Boolean(href) && href.includes('media/uxstudio-icons') && css?.status() === 200, `front: local library stylesheet linked (${href})`);
 	c.ok(api(site, 'POST', 'icon-libraries/wizard', { libs: {}, confirmed: [] }).status === 200, 'icons: library switched off again');
+	c.ok(sql(site, "SELECT v FROM jos_uxstudio_store WHERE module='icon-libraries' AND k='root'").replace(/\\/g, '').includes(site.url), 'icons: the scan address comes from the administrator, not from visitors');
+	await keys(anon, site, c, article, ids.map);
 
 	// A public page must survive an enabled module whose table is not there yet.
 	const names = ['maps', 'tables', 'icons'].map((n) => `jos_uxstudio_${n}`);
@@ -280,7 +390,7 @@ function cleanup(site, state) {
 	sql(site, `DELETE FROM jos_ucm_content WHERE core_title LIKE '${TAG} %'`);
 	sql(site, `DELETE FROM jos_history WHERE version_note='' AND version_data LIKE '%${TAG} %'`);
 	sql(site, `DELETE FROM jos_uxstudio_tables WHERE title LIKE '%${TAG}%'`);
-	sql(site, `DELETE FROM jos_uxstudio_maps WHERE title LIKE '${TAG}%'`);
+	sql(site, `DELETE FROM jos_uxstudio_maps WHERE title LIKE '${TAG}%' OR title='x'`);
 	if (state.freshIcons) {
 		sql(site, 'DELETE FROM jos_uxstudio_icons');
 		sql(site, "DELETE FROM jos_uxstudio_store WHERE module='icon-libraries'");
@@ -299,7 +409,8 @@ async function runSite(browser, site) {
 	state.freshIcons = sql(site, 'SELECT COUNT(*) FROM jos_uxstudio_icons') === '0' && !fs.existsSync(`${docRoot(site)}/media/uxstudio-icons`);
 
 	// Map tiles come from outside; a slow or refused tile is not a failure of this code.
-	const ignore = [/tile\.openstreetmap\.org/, /cdn\.jsdelivr\.net/];
+	// 409: the save conflict the scenario provokes on purpose.
+	const ignore = [/tile\.openstreetmap\.org/, /cdn\.jsdelivr\.net/, /HTTP 409/, /status of 409/];
 	const admin = await context(browser, { ignore, acceptDownloads: true });
 	const anon = await context(browser, { ignore });
 	try {

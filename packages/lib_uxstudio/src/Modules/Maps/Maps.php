@@ -5,8 +5,10 @@ namespace Ux1\UxStudio\Modules\Maps;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\ParameterType;
+use Ux1\UxStudio\Core\ApiException;
 use Ux1\UxStudio\Core\InlineHtml;
 use Ux1\UxStudio\Core\ModuleContext;
+use Ux1\UxStudio\Core\Version;
 
 \defined('_JEXEC') or die;
 
@@ -28,27 +30,27 @@ final class Maps
 
     private const KEYS = ['mapy' => 'mapy_api_key', 'mapbox' => 'mapbox_token', 'google' => 'google_api_key'];
 
-    /** A key already entered in Opening Hours is used when this module has none. */
-    private const FALLBACK = ['mapy' => 'mapy_cz_api_key', 'google' => 'google_maps_api_key'];
+    /** Only public Mapbox tokens may reach a browser; secret ones (sk.) are refused and never printed. */
+    public const MAPBOX_PUBLIC = '/^pk\.[A-Za-z0-9_.\-]+$/D';
 
-    private const MAX_MARKERS = 200;
+    public const MAX_MARKERS = 200;
 
     public function __construct(private ModuleContext $ctx)
     {
     }
 
-    /** Browser key of a provider ('' when there is none or none is needed). */
+    /**
+     * Browser key of a provider ('' when there is none or none is needed). Only keys entered in this module for that
+     * purpose: everything returned here is printed on public pages, so server keys of other modules are never used.
+     */
     public function key(string $provider): string
     {
         if (!isset(self::KEYS[$provider])) {
             return '';
         }
         $key = trim((string) $this->ctx->setting(self::KEYS[$provider], ''));
-        if ($key === '' && isset(self::FALLBACK[$provider])) {
-            $key = trim((string) $this->ctx->kernel()->settings()->get('opening-hours', self::FALLBACK[$provider], ''));
-        }
 
-        return $key;
+        return $provider !== 'mapbox' || preg_match(self::MAPBOX_PUBLIC, $key) ? $key : '';
     }
 
     public function available(string $provider): bool
@@ -83,8 +85,11 @@ final class Maps
         ];
     }
 
-    /** @return array<string,mixed> */
-    public function sanitize(mixed $input): array
+    /**
+     * @param bool $strict editor input: a pin that cannot be kept is an error. Stored data is read leniently.
+     * @return array<string,mixed>
+     */
+    public function sanitize(mixed $input, bool $strict = false): array
     {
         $input  = \is_array($input) ? $input : [];
         $config = $this->defaults();
@@ -111,9 +116,19 @@ final class Maps
         }
 
         $default = $this->color($this->ctx->setting('default_color', ''), '#d63638');
-        foreach (\array_slice(\is_array($input['markers'] ?? null) ? array_values($input['markers']) : [], 0, self::MAX_MARKERS) as $marker) {
+        $markers = \is_array($input['markers'] ?? null) ? array_values($input['markers']) : [];
+        if (\count($markers) > self::MAX_MARKERS) {
+            if ($strict) {
+                throw new ApiException(Text::sprintf('UXS_MAPS_ERR_TOO_MANY', self::MAX_MARKERS), 422, 'too_many_markers');
+            }
+            $markers = \array_slice($markers, 0, self::MAX_MARKERS);
+        }
+        foreach ($markers as $i => $marker) {
             $point = $this->point($marker);
             if ($point === null) {
+                if ($strict) {
+                    throw new ApiException(Text::sprintf('UXS_MAPS_ERR_POINT', $i + 1), 422, 'invalid_marker');
+                }
                 continue;
             }
             $config['markers'][] = $point + [
@@ -132,7 +147,7 @@ final class Maps
     {
         $db   = $this->ctx->db();
         $rows = $db->setQuery(
-            $db->createQuery()->select('*')->from($db->quoteName('#__uxstudio_maps'))->order($db->quoteName('id') . ' DESC')->setLimit(500)
+            $db->createQuery()->select('*')->from($db->quoteName('#__uxstudio_maps'))->order($db->quoteName('id') . ' DESC')
         )->loadAssocList() ?: [];
 
         return array_map([$this, 'row'], $rows);
@@ -152,24 +167,34 @@ final class Maps
     /**
      * Creates (id 0) or updates a map from editor input.
      *
-     * @param array<string,mixed> $input {title, config}
+     * @param array<string,mixed> $input {title, config, modified} - modified: the version the editor started from
      * @return array<string,mixed>
      */
     public function save(int $id, array $input): array
     {
-        $db     = $this->ctx->db();
-        $title  = mb_substr(InlineHtml::plain($this->string($input['title'] ?? '', 500)), 0, 190);
-        $title  = $title !== '' ? $title : Text::_('UXS_MAPS_UNTITLED');
-        $config = (string) json_encode($this->sanitize($input['config'] ?? []), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $now    = Factory::getDate()->toSql();
+        // A request without its data (empty or cut body) must never empty a map.
+        if (!\is_array($input['config'] ?? null) || !\is_array($input['config']['markers'] ?? null)) {
+            throw new ApiException(Text::_('UXS_MAPS_ERR_NO_DATA'), 422, 'no_data');
+        }
+        $db      = $this->ctx->db();
+        $current = $id > 0 ? $this->get($id) : null;
+        $title   = mb_substr(InlineHtml::plain($this->string($input['title'] ?? $current['title'] ?? '', 500)), 0, 190);
+        $title   = $title !== '' ? $title : Text::_('UXS_MAPS_UNTITLED');
+        $config  = (string) json_encode($this->sanitize($input['config'], true), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $now     = Factory::getDate()->toSql();
 
         if ($id > 0) {
+            $loaded = $this->string($input['modified'] ?? '', 19);
+            $now    = Version::next($loaded, $now);
             $db->setQuery(
                 $db->createQuery()->update($db->quoteName('#__uxstudio_maps'))
                     ->set($db->quoteName('title') . ' = :t')->set($db->quoteName('config') . ' = :c')->set($db->quoteName('modified') . ' = :m')
-                    ->where($db->quoteName('id') . ' = :id')
-                    ->bind(':t', $title)->bind(':c', $config)->bind(':m', $now)->bind(':id', $id, ParameterType::INTEGER)
+                    ->where($db->quoteName('id') . ' = :id')->where($db->quoteName('modified') . ' = :old')
+                    ->bind(':t', $title)->bind(':c', $config)->bind(':m', $now)->bind(':id', $id, ParameterType::INTEGER)->bind(':old', $loaded)
             )->execute();
+            if ($db->getAffectedRows() === 0) {
+                throw new ApiException(Text::_('UXS_MAPS_ERR_CONFLICT'), 409, 'conflict');
+            }
         } else {
             $db->setQuery(
                 $db->createQuery()->insert($db->quoteName('#__uxstudio_maps'))->columns($db->quoteName(['title', 'config', 'created', 'modified']))
@@ -200,7 +225,7 @@ final class Maps
             $db   = $this->ctx->db();
             $rows = $db->setQuery(
                 $db->createQuery()->select($db->quoteName(['title', 'address', 'phone', 'lat', 'lng']))->from($db->quoteName('#__uxstudio_oh_locations'))
-                    ->where($db->quoteName('lat') . ' IS NOT NULL')->where($db->quoteName('lng') . ' IS NOT NULL')->order($db->quoteName('title'))->setLimit(self::MAX_MARKERS)
+                    ->where($db->quoteName('lat') . ' IS NOT NULL')->where($db->quoteName('lng') . ' IS NOT NULL')->order($db->quoteName('title'))->setLimit(self::MAX_MARKERS + 1)
             )->loadAssocList() ?: [];
         } catch (\Throwable $e) {
             return []; // Opening Hours was never switched on: there is no table.
@@ -221,6 +246,7 @@ final class Maps
         return [
             'id'        => (int) $row['id'],
             'title'     => (string) $row['title'],
+            'modified'  => (string) $row['modified'],
             'config'    => $this->sanitize(json_decode((string) $row['config'], true)),
             'shortcode' => '{uxsmap ' . (int) $row['id'] . '}',
         ];
@@ -245,6 +271,14 @@ final class Maps
         $lat = (float) $point['lat'];
         $lng = (float) $point['lng'];
 
-        return abs($lat) > 90 || abs($lng) > 180 ? null : ['lat' => round($lat, 7), 'lng' => round($lng, 7)];
+        if (!is_finite($lat) || !is_finite($lng) || abs($lat) > 90) {
+            return null;
+        }
+        // A click or drag on a repeated copy of the world gives a longitude outside -180..180: the same place.
+        if (abs($lng) > 180) {
+            $lng = fmod(fmod($lng + 180, 360) + 360, 360) - 180;
+        }
+
+        return ['lat' => round($lat, 7), 'lng' => round($lng, 7)];
     }
 }

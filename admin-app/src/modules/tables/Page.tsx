@@ -4,11 +4,11 @@ import type { ClipboardEvent, KeyboardEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, CopyPlus, Download, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import './tables.css';
-import { api, queryClient, type ModuleInfo } from '../../app/api';
+import { ApiError, api, queryClient, type ModuleInfo } from '../../app/api';
 import { createT } from '../../app/i18n';
 import { SettingsPanel } from '../../app/SettingsForm';
 import { DataTable, Loading, TabPanel, Tabs, confirm, pushToast, type Column } from '../../app/ui';
-import { colName, parseCsv, parseDelimited, pasteBlock, toCsv, type Grid } from './grid';
+import { colName, decodeText, parseCsv, parseDelimited, pasteBlock, toCsv, type Grid } from './grid';
 
 const { t } = createT( 'tables' );
 
@@ -29,9 +29,13 @@ interface TableOptions {
 	extra_class: string;
 }
 
-type Summary = { id: number; title: string; description: string; options: TableOptions; rows: number; cols: number; shortcode: string };
+type Summary = { id: number; title: string; description: string; modified: string; options: TableOptions; rows: number; cols: number; shortcode: string };
 type Full = Summary & { cells: Grid };
-type Draft = { id: number; title: string; description: string; cells: Grid; options: TableOptions };
+type Draft = { id: number; title: string; description: string; modified: string; cells: Grid; options: TableOptions };
+
+function toDraft( table: Full ): Draft {
+	return { id: table.id, title: table.title, description: table.description, modified: table.modified, cells: table.cells, options: table.options };
+}
 
 interface EditorConfig {
 	defaults: TableOptions;
@@ -60,7 +64,7 @@ function download( filename: string, content: string ): void {
 
 /** Grid of a CSV file, or null (with a message) when it is empty or over the limits. */
 async function readCsv( file: File, ec: EditorConfig ): Promise< Grid | null > {
-	const grid = parseCsv( await file.text() );
+	const grid = parseCsv( decodeText( await file.arrayBuffer() ) );
 	const width = grid[ 0 ]?.length ?? 0;
 	if ( ! grid.length || ! width ) {
 		pushToast( 'error', t( 'The file is empty.' ) );
@@ -157,6 +161,8 @@ function Editor( { initial, ec, onClose }: { initial: Draft; ec: EditorConfig; o
 	const cols = draft.cells[ 0 ]?.length ?? 0;
 	const opt = draft.options;
 	cellsRef.current = draft.cells;
+	const latest = useRef( initial );
+	latest.current = draft;
 
 	const setCells = useCallback( ( update: ( cells: Grid ) => Grid ) => {
 		setDraft( ( d ) => ( { ...d, cells: update( d.cells ) } ) );
@@ -247,21 +253,45 @@ function Editor( { initial, ec, onClose }: { initial: Draft; ec: EditorConfig; o
 	};
 
 	const save = useMutation( {
-		mutationFn: () =>
-			api.post< { table: Full } >( draft.id ? `tables/table/${ draft.id }` : 'tables/table', {
-				title: draft.title,
-				description: draft.description,
-				cells: draft.cells,
-				options: draft.options,
+		mutationFn: ( sent: Draft ) =>
+			api.post< { table: Full } >( sent.id ? `tables/table/${ sent.id }` : 'tables/table', {
+				title: sent.title,
+				description: sent.description,
+				cells: sent.cells,
+				options: sent.options,
+				modified: sent.modified,
 			} ),
-		onSuccess: ( { table } ) => {
-			setDraft( { id: table.id, title: table.title, description: table.description, cells: table.cells, options: table.options } );
-			setDirty( false );
+		onSuccess: ( { table }, sent ) => {
+			// What was typed while the request ran stays and remains unsaved.
+			const unchanged = latest.current === sent;
+			setDraft( ( d ) => ( unchanged ? toDraft( table ) : { ...d, id: table.id, modified: table.modified } ) );
+			setDirty( ! unchanged );
 			void queryClient.invalidateQueries( { queryKey: [ 'tables', 'list' ] } );
 			pushToast( 'success', t( 'Table saved.' ) );
 		},
-		onError: errorToast,
+		onError: ( e, sent ) => {
+			if ( e instanceof ApiError && e.status === 409 ) {
+				void overwrite( e.message, sent.id );
+			} else {
+				errorToast( e );
+			}
+		},
 	} );
+	/** Saved elsewhere in the meantime: the work on screen stays, overwriting needs a confirmation. */
+	const overwrite = async ( message: string, id: number ): Promise< void > => {
+		if ( ! ( await confirm( { message: `${ message } ${ t( 'Overwrite it with what you have here? If not, your work stays on screen.' ) }`, confirmLabel: t( 'Overwrite' ), danger: true } ) ) ) {
+			return;
+		}
+		try {
+			const { table } = await api.get< { table: Full } >( `tables/table/${ id }` );
+			const next = { ...latest.current, modified: table.modified };
+			latest.current = next; // the save response is compared with exactly what was sent
+			setDraft( next );
+			save.mutate( next );
+		} catch ( e ) {
+			errorToast( e );
+		}
+	};
 	const close = async (): Promise< void > => {
 		if ( ! dirty || ( await confirm( { message: t( 'Discard the unsaved changes?' ), confirmLabel: t( 'Discard' ), danger: true } ) ) ) {
 			onClose();
@@ -293,7 +323,7 @@ function Editor( { initial, ec, onClose }: { initial: Draft; ec: EditorConfig; o
 						<Copy size={ 14 } aria-hidden="true" /> <code>{ shortcode }</code>
 					</button>
 				) : null }
-				<button type="button" className="uxs-btn uxs-btn--primary" disabled={ save.isPending } onClick={ () => save.mutate() }>
+				<button type="button" className="uxs-btn uxs-btn--primary" disabled={ save.isPending } onClick={ () => save.mutate( draft ) }>
 					{ t( 'Save table' ) }
 				</button>
 			</div>
@@ -426,7 +456,7 @@ function TablesTab(): JSX.Element {
 	const refresh = (): void => void queryClient.invalidateQueries( { queryKey: [ 'tables', 'list' ] } );
 	const open = useMutation( {
 		mutationFn: ( id: number ) => api.get< { table: Full } >( `tables/table/${ id }` ),
-		onSuccess: ( { table } ) => setEditing( { id: table.id, title: table.title, description: table.description, cells: table.cells, options: table.options } ),
+		onSuccess: ( { table } ) => setEditing( toDraft( table ) ),
 		onError: errorToast,
 	} );
 	const duplicate = useMutation( {
@@ -496,7 +526,7 @@ function TablesTab(): JSX.Element {
 				<button
 					type="button"
 					className="uxs-btn uxs-btn--primary"
-					onClick={ () => setEditing( { id: 0, title: '', description: '', cells: Array.from( { length: 4 }, () => Array< string >( 3 ).fill( '' ) ), options: defaults } ) }
+					onClick={ () => setEditing( { id: 0, title: '', description: '', modified: '', cells: Array.from( { length: 4 }, () => Array< string >( 3 ).fill( '' ) ), options: defaults } ) }
 				>
 					<Plus size={ 14 } aria-hidden="true" /> { t( 'New table' ) }
 				</button>
@@ -505,7 +535,7 @@ function TablesTab(): JSX.Element {
 					onFile={ ( file ) =>
 						void readCsv( file, ec.data ).then( ( cells ) => {
 							if ( cells ) {
-								setEditing( { id: 0, title: file.name.replace( /\.[^.]+$/, '' ), description: '', cells, options: defaults } );
+								setEditing( { id: 0, title: file.name.replace( /\.[^.]+$/, '' ), description: '', modified: '', cells, options: defaults } );
 							}
 						} )
 					}
@@ -529,11 +559,13 @@ export default function Page( { module }: { module: ModuleInfo } ): JSX.Element 
 					{ id: 'settings', label: t( 'Settings' ) },
 				] }
 			/>
-			{ tab === 'tables' ? (
+			{ /* Stays mounted: switching tabs must not throw away an unsaved table. */ }
+			<div hidden={ tab !== 'tables' }>
 				<TabPanel id="tables">
 					<TablesTab />
 				</TabPanel>
-			) : (
+			</div>
+			{ tab === 'tables' ? null : (
 				<TabPanel id="settings">
 					<SettingsPanel moduleId={ module.id } />
 				</TabPanel>

@@ -10,18 +10,54 @@
 		return ( cell.textContent || '' ).trim();
 	}
 
-	/** Parse "1 234,5" / "1,234.5" / "12 %" as a number, or NaN. */
+	/** A cell that is a number, with an optional currency or unit; "Room 1" is text. */
+	var NUMBER = /^(?:[~<>\u2248]?)(?:\u20ac|\$|\u00a3|CZK|EUR|USD|K\u010d)?([-+\u2212]?\d[\d.,]*)(?:%|K\u010d|,-|\u20ac|\$|\u00a3|CZK|EUR|USD|m\u00b2|m2|km|cm|mm|kg|min|ks|g|m|h|x)?$/i;
+
+	/** Parse "1 234,5" / "1.234.567" / "1,234.5" / "12 %", or NaN. */
 	function toNumber( value ) {
-		var v = value.replace( /[\s ]/g, '' ).replace( /[^\d.,\-+]/g, '' );
-		if ( ! /\d/.test( v ) ) {
+		var match = NUMBER.exec( value.replace( /[\s\u00a0\u202f]/g, '' ) );
+		if ( ! match ) {
 			return NaN;
 		}
-		if ( v.indexOf( ',' ) > -1 && v.indexOf( '.' ) > -1 ) {
-			v = v.lastIndexOf( ',' ) > v.lastIndexOf( '.' ) ? v.replace( /\./g, '' ).replace( ',', '.' ) : v.replace( /,/g, '' );
+		var v = match[ 1 ].replace( '\u2212', '-' );
+		var comma = v.lastIndexOf( ',' );
+		var dot = v.lastIndexOf( '.' );
+		if ( comma > -1 && dot > -1 ) {
+			v = comma > dot ? v.replace( /\./g, '' ).replace( ',', '.' ) : v.replace( /,/g, '' );
+		} else if ( v.indexOf( ',' ) !== comma || v.indexOf( '.' ) !== dot ) {
+			v = v.replace( /[.,]/g, '' ); // Repeated: thousands separators.
 		} else {
 			v = v.replace( ',', '.' );
 		}
-		return parseFloat( v );
+		return Number( v.replace( /\.$/, '' ) );
+	}
+
+	/** "31. 12. 2026", "31.12.2026 14:30" or ISO "2026-12-31", as a sortable number, or NaN. */
+	function toDate( value ) {
+		var v = value.replace( /[\u00a0\u202f]/g, ' ' );
+		var iso = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::\d{2})?.*)?$/.exec( v );
+		var cs = iso ? null : /^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})(?:\s+(\d{1,2}):(\d{2}))?$/.exec( v );
+		if ( ! iso && ! cs ) {
+			return NaN;
+		}
+		var m = iso || [ '', cs[ 3 ], cs[ 2 ], cs[ 1 ], cs[ 4 ], cs[ 5 ] ];
+		if ( +m[ 2 ] < 1 || +m[ 2 ] > 12 || +m[ 3 ] < 1 || +m[ 3 ] > 31 ) {
+			return NaN;
+		}
+		return Date.UTC( +m[ 1 ], m[ 2 ] - 1, +m[ 3 ], +( m[ 4 ] || 0 ), +( m[ 5 ] || 0 ) );
+	}
+
+	/** Numbers and dates first, then text, empty cells last: one consistent order for mixed columns. */
+	function sortKey( value ) {
+		if ( '' === value ) {
+			return [ 3, 0 ];
+		}
+		var date = toDate( value );
+		if ( ! isNaN( date ) ) {
+			return [ 0, date ];
+		}
+		var number = toNumber( value );
+		return isNaN( number ) ? [ 2, 0 ] : [ 1, number ];
 	}
 
 	function init( root ) {
@@ -62,9 +98,9 @@
 				list.sort( function ( a, b ) {
 					var x = cellText( a, c );
 					var y = cellText( b, c );
-					var nx = toNumber( x );
-					var ny = toNumber( y );
-					var r = ! isNaN( nx ) && ! isNaN( ny ) ? nx - ny : x.localeCompare( y, undefined, { numeric: true, sensitivity: 'base' } );
+					var kx = sortKey( x );
+					var ky = sortKey( y );
+					var r = kx[ 0 ] - ky[ 0 ] || kx[ 1 ] - ky[ 1 ] || x.localeCompare( y, document.documentElement.lang || undefined, { numeric: true, sensitivity: 'base' } );
 					return ( r || a.index - b.index ) * state.dir;
 				} );
 			}

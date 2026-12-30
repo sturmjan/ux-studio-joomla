@@ -16,6 +16,7 @@ interface Library {
 	id: string;
 	label: string;
 	license: string;
+	attribution: string;
 	full_kb: number | null;
 }
 
@@ -185,6 +186,7 @@ function Setup( { state }: { state: State } ): JSX.Element {
 								? t( 'Do not load it again. Use what the website has; icons I insert are drawn directly into the page. (recommended)' )
 								: t( 'Only the icons I choose, drawn directly into the page: no extra files. (recommended)' ) }
 						</label>
+						{ lib.attribution ? <p className="uxs-form__help">{ t( 'Credit required on your website: {text}', { text: lib.attribution } ) }</p> : null }
 						{ lib.full_kb !== null ? (
 							<label>
 								<input type="radio" name={ `mode-${ lib.id }` } checked={ mode === 'full' } onChange={ () => pick( 'full' ) } />
@@ -265,6 +267,13 @@ function Icons( { state }: { state: State } ): JSX.Element {
 		<>
 			<h2>{ t( 'Icons on this website ({a} of {b})', { a: state.icons.length, b: state.max } ) }</h2>
 			{ ! state.icons.length ? <p>{ t( 'No icons yet. Find one below.' ) }</p> : null }
+			{ state.libraries
+				.filter( ( l ) => l.attribution && state.icons.some( ( i ) => i.ref.startsWith( 'fa-' ) ) )
+				.map( ( l ) => (
+					<p key={ l.id } className="uxs-form__help">
+						{ t( 'Credit required on your website: {text}', { text: l.attribution } ) }
+					</p>
+				) ) }
 			<div className="uxs-icons-grid">
 				{ state.icons.map( ( icon ) => (
 					<div key={ icon.ref } className="uxs-icons-tile">

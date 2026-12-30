@@ -6,6 +6,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Ux1\UxStudio\Core\InlineHtml;
 use Ux1\UxStudio\Core\ModuleContext;
+use Ux1\UxStudio\Modules\IconLibraries\Icons;
 
 \defined('_JEXEC') or die;
 
@@ -39,14 +40,16 @@ final class Renderer
         $sort  = $o['sort'] && $head;
         $js    = $sort || $o['search'] || $o['paginate'];
         $stack = $o['responsive'] === 'stack';
-        $labels = array_map(static fn ($cell): string => InlineHtml::plain((string) $cell), $head);
+        $labels = array_map(static fn ($cell): string => trim((string) preg_replace('#\{uxsicon\b[^{}]*\}#i', '', InlineHtml::plain((string) $cell))), $head);
+        // Icon shortcodes are resolved here: the content event of the icons may already have run.
+        $cell_html = static fn (string $cell): string => Icons::replace(InlineHtml::sanitize($cell));
 
         // Cells were sanitised when saved; once more on output, the row may come from a restored or edited database.
-        $cells = static function (array $row, bool $withLabels) use ($labels, $e): string {
+        $cells = static function (array $row, bool $withLabels) use ($labels, $e, $cell_html): string {
             $html = '';
             foreach (array_values($row) as $i => $cell) {
                 $label = $withLabels && ($labels[$i] ?? '') !== '' ? ' data-label="' . $e($labels[$i]) . '"' : '';
-                $html .= '<td' . $label . '>' . InlineHtml::sanitize((string) $cell) . '</td>';
+                $html .= '<td' . $label . '>' . $cell_html((string) $cell) . '</td>';
             }
 
             return $html;
@@ -76,7 +79,7 @@ final class Renderer
         if ($head) {
             $html .= '<thead><tr>';
             foreach ($head as $cell) {
-                $html .= '<th scope="col">' . InlineHtml::sanitize((string) $cell) . '</th>';
+                $html .= '<th scope="col">' . $cell_html((string) $cell) . '</th>';
             }
             $html .= '</tr></thead>';
         }
