@@ -41,6 +41,9 @@ final class Page
 
     public string $author = '';
 
+    /** Author typed by hand into the article's metadata; it is published whatever the author switch says. */
+    public string $typedAuthor = '';
+
     public int $authorId = 0;
 
     public string $created = '';

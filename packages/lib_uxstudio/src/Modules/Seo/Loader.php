@@ -19,6 +19,15 @@ final class Loader
     }
 
     /** @param int $menuId also read the SEO row of this menu item (object values beat it) */
+    /** The author typed into the metadata of an article, or an empty string. */
+    public function typedAuthor(int $id): string
+    {
+        $db = $this->db;
+        $q  = $db->createQuery()->select($db->quoteName('metadata'))->from($db->quoteName('#__content'))->where($db->quoteName('id') . ' = ' . $id);
+
+        return trim((string) (new Registry((string) $db->setQuery($q)->loadResult()))->get('author', ''));
+    }
+
     public function article(int $id, int $menuId = 0): ?Page
     {
         $db = $this->db;
@@ -53,6 +62,7 @@ final class Loader
         $p->category          = (string) $row->cat_title;
         $p->authorId          = (int) $row->created_by;
         $p->author            = (string) ($row->created_by_alias ?: $row->author_name);
+        $p->typedAuthor       = trim((string) $meta->get('author', ''));
         $p->created           = (string) ($row->publish_up ?: $row->created);
         $p->modified          = (string) $row->modified;
         $p->image             = (string) ($images->get('image_fulltext') ?: $images->get('image_intro', ''));

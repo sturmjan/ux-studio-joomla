@@ -267,17 +267,8 @@ fs.writeFileSync(bakFile, JSON.stringify({ hex: true, settings: bak }));
 	const LOG_CLEANUP = `DELETE FROM jos_uxstudio_email_log WHERE to_email LIKE 'e2e-%@example.test' OR subject IN ('E2E HTML message','E2E failed message','E2E long error','E2E old row','E2E dark modal')`;
 	sql(db, LOG_CLEANUP);
 	const healthMax = Number(sql(db, 'SELECT COALESCE(MAX(id),0) FROM jos_uxstudio_email_health'));
-	const rlMax = sql(db, 'SELECT COUNT(*) FROM jos_uxstudio_ratelimit');
-	void rlMax;
-	const bucketKeys = ['test', 'dns'].map((w) => `SHA1('email-health:${w}:'+0)`); // placeholder, real keys computed below
-	void bucketKeys;
-	const adminId = sql(db, "SELECT id FROM jos_users WHERE username='" + esc(env().JOOMLA_ADMIN_USER) + "'");
-	const clearRate = () => {
-		for (const w of ['test', 'dns']) {
-			const key = execFileSync(PHP, ['-r', `echo sha1('email-health:${w}:${adminId}');`], { encoding: 'utf8' });
-			sql(db, `DELETE FROM jos_uxstudio_ratelimit WHERE bucket='${key}'`);
-		}
-	};
+	// Bucket keys are keyed with the site secret, so the counters of this disposable site are simply emptied.
+	const clearRate = () => sql(db, 'DELETE FROM jos_uxstudio_ratelimit');
 	clearRate();
 	const setSettings = (module, obj) => sql(db, `REPLACE INTO jos_uxstudio_settings (module,data,updated_at) VALUES ('${module}','${esc(JSON.stringify(obj))}',NOW())`);
 	const api = (method, route, body) => {

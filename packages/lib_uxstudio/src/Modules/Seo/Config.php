@@ -28,6 +28,12 @@ final class Config
         return filter_var($this->values[$key] ?? $default, FILTER_VALIDATE_BOOLEAN);
     }
 
+    /** Has the site owner allowed the author of content to be published? Off unless switched on. */
+    public function authorPublic(): bool
+    {
+        return $this->on('show_author');
+    }
+
     /** Is there any background work for a changed object: network refresh, IndexNow or a sharing image. */
     public function queueWanted(): bool
     {

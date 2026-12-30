@@ -1,0 +1,8 @@
+{
+	"id": "ai-search",
+	"name": "AI Search",
+	"description": "Live article search with suggestions, several field designs and a results page ({uxssearch}, {uxssearchresults}, Joomla module). Keyword search with word stems and your synonyms; no AI provider is called.",
+	"group": "content",
+	"icon": "search",
+	"settings": true
+}

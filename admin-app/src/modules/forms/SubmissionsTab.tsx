@@ -241,6 +241,8 @@ function DetailModal( { id, onClose, onDelete, onToggle }: { id: number; onClose
 														  ) )
 													: Array.isArray( value )
 													? value.join( ', ' )
+													: s.scale[ f.key ] && value
+													? `${ value } / ${ s.scale[ f.key ] }`
 													: value }
 											</td>
 										</tr>

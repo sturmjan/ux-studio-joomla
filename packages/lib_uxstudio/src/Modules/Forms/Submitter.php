@@ -51,6 +51,13 @@ final class Submitter
             return ['sent' => true, 'message' => $this->successMessage($s), 'redirect' => ''];
         }
 
+        // Closed by date or number of responses (checked again under a lock before storing).
+        $availability = new Availability($ctx->db());
+        $closed       = $availability->state($form);
+        if ($closed !== '') {
+            throw Availability::exception($form, $closed);
+        }
+
         // 2) Signed render time: the form must have been rendered by this site and not submitted instantly.
         $elapsed = $this->elapsed($r->string('ts'), $formId);
         if ($elapsed === null) {
@@ -138,7 +145,8 @@ final class Submitter
             throw new ApiException(Text::_('UXS_FORMS_ERR_RATE'), 429, 'rate_limited', null, ['Retry-After' => (string) $retry]);
         }
 
-        // 6) Store files first (the entry references them), then the submission.
+        // 6) Store files first (the entry references them), then the submission. A limited form is locked meanwhile.
+        $lock   = $availability->reserve($form);
         $stored = [];
         try {
             foreach ($prepared as $key => $list) {
@@ -147,6 +155,7 @@ final class Submitter
                 }
             }
         } catch (\Throwable $e) {
+            $availability->release($lock);
             FileStore::deleteAll($stored);
             Log::add('Forms: cannot store an upload: ' . $e->getMessage(), Log::ERROR, 'uxstudio');
             throw new ApiException(Text::_('UXS_FORMS_ERR_STORE'), 500, 'store_failed');
@@ -154,11 +163,15 @@ final class Submitter
 
         $submissionId = 0;
         $repo         = new Submissions($ctx->db());
-        if (!empty($s['store'])) {
-            $pageUrl      = $r->string('page_url');
-            $pageUrl      = preg_match('#^https?://[^\s"<>]+$#i', $pageUrl) ? $pageUrl : '';
-            $ua           = (string) Factory::getApplication()->getInput()->server->get('HTTP_USER_AGENT', '', 'string');
-            $submissionId = $repo->insert($formId, $clean, $stored, $ip, $ua, $pageUrl);
+        try {
+            if (!empty($s['store'])) {
+                $pageUrl      = $r->string('page_url');
+                $pageUrl      = preg_match('#^https?://[^\s"<>]+$#i', $pageUrl) ? $pageUrl : '';
+                $ua           = (string) Factory::getApplication()->getInput()->server->get('HTTP_USER_AGENT', '', 'string');
+                $submissionId = $repo->insert($formId, $clean, $stored, $ip, $ua, $pageUrl, ScaleFields::maxima($form['fields'], $clean));
+            }
+        } finally {
+            $availability->release($lock);
         }
 
         // 7) E-mails. A mail failure must not lose the (already stored) submission.
@@ -191,6 +204,10 @@ final class Submitter
             // The notification mail was the only record: files are not kept when nothing references them.
             FileStore::deleteAll($stored);
         }
+
+        // The response is already stored: a statistics failure (table not migrated yet) must not turn it into an error
+        // the visitor would answer by sending the form again.
+        Stats::record($ctx->db(), $formId, 'submit', $r->user());
 
         $redirect = (string) $s['redirect_url'];
         if ($redirect !== '' && str_starts_with($redirect, '/')) {
@@ -258,6 +275,12 @@ final class Submitter
         }
         if ($value === '') {
             return ['', $required ? $req : null];
+        }
+
+        if (\in_array($type, ScaleFields::TYPES, true)) {
+            $error = ScaleFields::validate($f, $value);
+
+            return $error === null ? [$value, null] : ['', $error];
         }
 
         switch ($type) {
@@ -484,7 +507,7 @@ final class Submitter
                 if (!array_key_exists($key, $values)) {
                     continue;
                 }
-                $v = \is_array($values[$key]) ? implode(', ', $values[$key]) : (string) $values[$key];
+                $v = \is_array($values[$key]) ? implode(', ', $values[$key]) : ScaleFields::display($f, (string) $values[$key]);
             }
             $rows .= '<tr><th align="left" valign="top" style="padding:6px 12px 6px 0;border-bottom:1px solid #e5e7eb;">'
                 . htmlspecialchars($f['label'] !== '' ? $f['label'] : $key, ENT_QUOTES, 'UTF-8') . '</th>'

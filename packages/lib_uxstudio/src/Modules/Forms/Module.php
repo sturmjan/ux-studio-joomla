@@ -82,6 +82,8 @@ final class Module extends BaseModule
             'POST form/{id}/delete'             => ['handler' => [$this, 'deleteForm'], 'acl' => 'core.admin'],
             'POST form/{id}/duplicate'          => [$this, 'duplicateForm'],
             'GET form/{id}/export'              => ['handler' => [$this, 'exportCsv'], 'acl' => 'core.admin'],
+            'POST preview'                      => [$this, 'preview'],
+            'GET form/{id}/statistics'          => [$this, 'statistics'],
             'GET submissions'                   => [$this, 'listSubmissions'],
             'GET submission/{id}'               => [$this, 'getSubmission'],
             'POST submissions/read'             => [$this, 'markRead'],
@@ -95,6 +97,8 @@ final class Module extends BaseModule
     {
         return [
             'POST submit' => ['handler' => [$this, 'submit'], 'auth' => 'none', 'limit' => [30, 60], 'max_body' => 8388608, 'max_files' => 15, 'max_file_size' => 5242880],
+            // Anonymous view / start counter of the statistics.
+            'POST hit'    => ['handler' => [$this, 'hit'], 'auth' => 'none', 'limit' => [120, 60], 'max_body' => 256],
         ];
     }
 
@@ -113,6 +117,11 @@ final class Module extends BaseModule
                 . '`ip` VARCHAR(64) NOT NULL DEFAULT \'\', `user_agent` VARCHAR(255) NOT NULL DEFAULT \'\', `page_url` VARCHAR(500) NOT NULL DEFAULT \'\', '
                 . '`data` MEDIUMTEXT NOT NULL, `files` MEDIUMTEXT NULL, `mail_status` VARCHAR(16) NOT NULL DEFAULT \'none\', '
                 . 'PRIMARY KEY (`id`), KEY `idx_form_created` (`form_id`, `created`), KEY `idx_created` (`created`), KEY `idx_read` (`is_read`))' . $tail,
+            ],
+            2 => [
+                'CREATE TABLE IF NOT EXISTS `#__uxstudio_forms_stats` ('
+                . '`form_id` INT UNSIGNED NOT NULL, `day` DATE NOT NULL, `metric` VARCHAR(10) NOT NULL, `hits` INT UNSIGNED NOT NULL DEFAULT 0, '
+                . 'PRIMARY KEY (`form_id`, `day`, `metric`), KEY `idx_day` (`day`))' . $tail,
             ],
         ];
     }
@@ -133,6 +142,11 @@ final class Module extends BaseModule
         }
 
         return 'Removed ' . (new Submissions($this->ctx()->db()))->purgeOlderThan($days) . ' submissions.';
+    }
+
+    public function retention(): array
+    {
+        return [['table' => '#__uxstudio_forms_stats', 'column' => 'day', 'days' => Stats::RETENTION_DAYS]];
     }
 
     public function onEnable(): void
@@ -163,7 +177,42 @@ final class Module extends BaseModule
         return (new Submitter($this->ctx()))->handle($r);
     }
 
+    /**
+     * Statistics beacon {id, e: view|start}. Unwanted requests (bot, editor) get the same answer as counted ones.
+     */
+    public function hit(ApiRequest $r): array
+    {
+        $db    = $this->ctx()->db();
+        $event = $r->string('e');
+        $form  = $r->int('id') > 0 ? (new Forms($db))->get($r->int('id')) : null;
+        if ($form === null || $form['status'] !== 'published' || !\in_array($event, Stats::BEACON_EVENTS, true)) {
+            throw new ApiException(Text::_('UXS_FORMS_ERR_NO_FORM'), 404, 'form_not_found');
+        }
+        Stats::record($db, $form['id'], $event, $r->user());
+
+        return ['counted' => true];
+    }
+
     /* ---- administrator API ---- */
+
+    /** HTML document of the unsaved form for the live preview of the builder. Nothing is stored. */
+    public function preview(ApiRequest $r): array
+    {
+        $input = $r->body();
+
+        return ['document' => Renderer::previewDocument(
+            $this->ctx(),
+            Fields::sanitizeList($input['fields'] ?? []),
+            Forms::sanitizeSettings((array) ($input['settings'] ?? []))
+        )];
+    }
+
+    public function statistics(ApiRequest $r): array
+    {
+        $form = $this->requireForm((int) $r->param('id'));
+
+        return (new Stats($this->ctx()->db()))->report($form['id'], $r->int('days', 30));
+    }
 
     public function listForms(ApiRequest $r): array
     {
@@ -211,6 +260,7 @@ final class Module extends BaseModule
         $this->requireForm($id);
         $db = $this->ctx()->db();
         (new Submissions($db))->deleteForForm($id);
+        (new Stats($db))->deleteForForm($id);
         (new Forms($db))->delete($id);
 
         return ['deleted' => $id];
@@ -322,6 +372,11 @@ final class Module extends BaseModule
     private function assertValid(array $rawFields, array $fields, array $settings): void
     {
         foreach ($rawFields as $raw) {
+            // The slider sanitizer replaces a broken range with a working one, so it is checked on what was sent.
+            if (\is_array($raw) && ($raw['type'] ?? '') === 'slider' && !ScaleFields::rangeIsValid($raw)) {
+                $name = Fields::text($raw['label'] ?? '', 200) ?: (string) ($raw['key'] ?? '');
+                throw new ApiException(Text::sprintf('UXS_FORMS_ERR_FIELD_RANGE', $name), 422, 'invalid_range');
+            }
             $key = \is_array($raw) ? (string) ($raw['key'] ?? '') : '';
             if ($key !== '' && !preg_match('/^[a-z]([a-z0-9_]{0,38}[a-z0-9])?$/', $key)) {
                 throw new ApiException(Text::sprintf('UXS_FORMS_ERR_FIELD_KEY', $key), 422, 'invalid_key');
@@ -343,6 +398,14 @@ final class Module extends BaseModule
             if ($mail !== '' && !filter_var($mail, FILTER_VALIDATE_EMAIL)) {
                 throw new ApiException(Text::sprintf('UXS_FORMS_ERR_SET_TO', $mail), 422, 'invalid_recipient');
             }
+        }
+        $closing = Availability::sanitize($settings['closing'] ?? null);
+        if ($closing['opens_on'] !== '' && $closing['closes_on'] !== '' && $closing['closes_on'] < $closing['opens_on']) {
+            throw new ApiException(Text::_('UXS_FORMS_ERR_SET_DATES'), 422, 'invalid_dates');
+        }
+        // The limit counts stored responses, so without the archive it would never be reached.
+        if ($closing['limit'] !== null && !($settings['store'] ?? true)) {
+            throw new ApiException(Text::_('UXS_FORMS_ERR_SET_LIMIT'), 422, 'invalid_limit');
         }
         $redirect = trim((string) ($settings['redirect_url'] ?? ''));
         if ($redirect !== '' && (!preg_match('#^(https?://[^\s"<>]+|/[^\s"<>]*)$#i', $redirect) || str_starts_with($redirect, '//'))) {

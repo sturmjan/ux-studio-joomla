@@ -10,13 +10,13 @@ use Ux1\UxStudio\Core\ModuleContext;
 
 /**
  * Instagram data from UX1 Network app (CA) `instagram_api` (a Graph API proxy: the site never sees a Meta token, it only
- * knows its `connection_id`) and the browser OAuth hand-over `instagram_auth`.
+ * knows its `connection_id`). Only for connections made by earlier versions; new sign-ins go through `instagram_broker`
+ * (Broker, InstagramClient).
  *
  * The CA verifies this endpoint with the legacy request signature (no nonce):
  *   hex( hmac_sha256( "METHOD\nURL\nTIMESTAMP\nsha256hex(body)", node_api_key ) )
  * while the CaConnector's CaClient signs with a nonce (the other CA APIs expect that). That is why this class signs by itself;
- * availability (connector on, site paired) is still decided through CaClient::fromContext(). The browser redirect of the
- * OAuth dance is signed like GoogleProxySigner: hex( hmac_sha256( http_build_query( ksort(params without sig) ), key ) ).
+ * availability (connector on, site paired) is still decided through CaClient::fromContext().
  */
 final class CaSource implements MediaSource
 {
@@ -51,7 +51,7 @@ final class CaSource implements MediaSource
         }
     }
 
-    /** null = the site is not connected to UX1 Network app. $connectionId may be 0 for the OAuth start only. */
+    /** null = the site is not connected to UX1 Network app. */
     public static function create(ModuleContext $ctx, int $connectionId): ?self
     {
         if (self::availability($ctx) !== 'ok') {
@@ -78,75 +78,6 @@ final class CaSource implements MediaSource
         }
 
         return new self($ctx, $base, $key, (string) $client::siteUrl(), max(0, $connectionId), $uid);
-    }
-
-    public function siteUrl(): string
-    {
-        return $this->siteUrl;
-    }
-
-    /** Browser URL that starts the Instagram login at UX1 Network app (it redirects back to $returnUrl). */
-    public function authorizeUrl(string $returnUrl, string $nonce): string
-    {
-        $params = [
-            'site_url'   => $this->siteUrl,
-            'return_url' => $returnUrl,
-            'nonce'      => $nonce,
-            'ts'         => (string) time(),
-        ];
-        $params['sig'] = self::proxySignature($params, $this->key);
-
-        return $this->baseUrl . '?' . http_build_query(['page' => 'instagram_auth', 'action' => 'init'] + $params, '', '&', PHP_QUERY_RFC3986);
-    }
-
-    /** Signature of the browser hand-over (GoogleProxySigner::sign of UX1 Network app). */
-    public static function proxySignature(array $params, string $key): string
-    {
-        unset($params['sig']);
-        ksort($params);
-
-        return hash_hmac('sha256', http_build_query($params), $key);
-    }
-
-    /**
-     * @param array<string,mixed> $params query of the callback
-     * @throws ApiException
-     */
-    public function verifyReturn(array $params, string $expectedNonce): void
-    {
-        self::verifyCallback($params, $this->key, $expectedNonce, time());
-    }
-
-    /**
-     * Verifies the redirect UX1 Network app sends the browser back with. Pure (no I/O) so it can be tested alone.
-     *
-     * @param array<string,mixed> $params query of the callback (connection_id, ig_*, nonce, ts, sig)
-     * @throws ApiException
-     */
-    public static function verifyCallback(array $params, string $key, string $expectedNonce, int $now): void
-    {
-        $fail = static fn (string $why) => new ApiException('Invalid Instagram callback (' . $why . ').', 403, 'invalid_callback');
-
-        $sig = (string) ($params['sig'] ?? '');
-        $ts  = (int) ($params['ts'] ?? 0);
-        if ($key === '' || $expectedNonce === '' || $sig === '' || $ts <= 0) {
-            throw $fail('missing');
-        }
-        if (abs($now - $ts) > 300) {
-            throw $fail('expired');
-        }
-        $clean = [];
-        foreach ($params as $k => $v) {
-            if (\is_scalar($v)) {
-                $clean[(string) $k] = (string) $v;
-            }
-        }
-        if (!hash_equals(self::proxySignature($clean, $key), $sig)) {
-            throw $fail('signature');
-        }
-        if (!hash_equals($expectedNonce, (string) ($params['nonce'] ?? ''))) {
-            throw $fail('nonce');
-        }
     }
 
     public function profile(bool $fresh = false): array

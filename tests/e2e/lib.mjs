@@ -37,8 +37,8 @@ export async function launch() {
  * New browser context with console/page errors and HTTP >= 400 collected into `issues`.
  * Ignore expected errors by passing `ignore` regexes.
  */
-export async function context(browser, { ignore = [] } = {}) {
-	const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+export async function context(browser, { ignore = [], ...options } = {}) {
+	const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, ...options });
 	const issues = [];
 	const skip = (t) => ignore.some((r) => r.test(t));
 	ctx.on('page', (page) => watch(page, issues, skip));

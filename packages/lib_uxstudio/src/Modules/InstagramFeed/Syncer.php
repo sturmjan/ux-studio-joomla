@@ -7,112 +7,159 @@ use Joomla\CMS\Factory;
 \defined('_JEXEC') or die;
 
 /**
- * One synchronisation run: profile + latest posts from a MediaSource into the database cache, local image copies,
- * removal of posts that were deleted on Instagram.
+ * The database side of a synchronisation: posts of one source into the cache, removal of posts that are gone, and local
+ * image copies.
  */
 final class Syncer
 {
-    /** Images downloaded in one run (the rest is picked up by the next run), keeps the scheduler job short. */
-    private const MAX_DOWNLOADS = 40;
+    /** Posts kept per source, so the cache cannot grow without end. */
+    private const MAX_PER_SOURCE = 200;
 
     /** Failed downloads of one post after which it is skipped. */
     private const MAX_FAILS = 3;
 
-    public function __construct(private MediaStore $store, private ImageCache $images)
+    public function __construct(private MediaStore $store)
     {
     }
 
     /**
-     * @return array{fetched:int,new:int,updated:int,images:int,removed:int,skipped:int}
-     * @throws \Throwable what the source throws (the previous state of the cache stays untouched then)
+     * Normalises the raw Instagram posts of a MediaSource. What the source throws passes through.
+     *
+     * @return array{rows:array<int,array<string,mixed>>,skipped:int,raw:int}
      */
-    public function run(MediaSource $source, int $limit, bool $storeImages): array
+    public static function instagramRows(array $raw): array
     {
-        $limit = max(1, min(100, $limit));
-        $stats = ['fetched' => 0, 'new' => 0, 'updated' => 0, 'images' => 0, 'removed' => 0, 'skipped' => 0];
-
-        $raw = $source->media($limit);
-        try {
-            $profile = $source->profile(true);
-        } catch (\Throwable $e) {
-            $profile = [];
-        }
-        if ($profile) {
-            $this->store->setMeta('profile', (string) json_encode(self::cleanProfile($profile), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-        }
-
-        $seen  = [];
-        $times = [];
+        $rows    = [];
+        $skipped = 0;
         foreach ($raw as $item) {
-            $row = Item::normalize($item);
+            $row = \is_array($item) ? Item::normalize($item) : null;
             if ($row === null) {
-                ++$stats['skipped'];
+                ++$skipped;
                 continue;
             }
-            ++$stats['fetched'];
+            $rows[] = ['source_key' => 'instagram'] + $row;
+        }
+
+        return ['rows' => $rows, 'skipped' => $skipped, 'raw' => \count($raw)];
+    }
+
+    /**
+     * Writes one source. The caller guards it (SourceStore::ifCurrent for a connected source).
+     *
+     * @param array<int,array<string,mixed>> $rows     normalised posts
+     * @param bool                           $complete the answer is the whole source, not just its newest posts
+     * @return array{fetched:int,new:int,updated:int,removed:int,files:string[]} files = copies of the removed posts
+     */
+    public function apply(string $source, array $rows, bool $complete): array
+    {
+        $stats = ['fetched' => \count($rows), 'new' => 0, 'updated' => 0, 'removed' => 0, 'files' => []];
+        $seen  = [];
+        $times = [];
+        foreach ($rows as $row) {
             $seen[$row['instagram_id']] = true;
             if ($row['media_timestamp'] !== null) {
                 $times[] = $row['media_timestamp'];
             }
             ++$stats[$this->store->upsert($row) === 'new' ? 'new' : 'updated'];
         }
-
-        // Posts deleted on Instagram: everything inside the fetched window that was not returned. A window that is not
-        // full (fewer posts than asked for) is the whole account. An empty answer never deletes anything (safer than
-        // wiping the cache because of a hiccup).
-        if ($stats['fetched'] > 0) {
-            $complete = \count($raw) < $limit;
-            $oldest   = $times ? min($times) : null;
-            $gone     = [];
-            $files    = [];
-            foreach ($this->store->index() as $cached) {
-                if (isset($seen[$cached['instagram_id']])) {
-                    continue;
+        // An empty answer never deletes anything (safer than wiping the cache because of a hiccup). Otherwise posts
+        // inside the fetched window that were not returned are gone, and the oldest ones over the cap are dropped.
+        if ($stats['fetched'] === 0) {
+            return $stats;
+        }
+        $oldest = $times ? min($times) : null;
+        $gone   = [];
+        $kept   = 0;
+        foreach ($this->store->index($source) as $cached) {
+            $missing = !isset($seen[$cached['instagram_id']])
+                && ($complete || ($oldest !== null && $cached['media_timestamp'] !== null && $cached['media_timestamp'] >= $oldest));
+            if ($missing || ++$kept > self::MAX_PER_SOURCE) {
+                $gone[] = $cached['id'];
+                if ($cached['local_file'] !== '') {
+                    $stats['files'][] = $cached['local_file'];
                 }
-                if ($complete || ($oldest !== null && $cached['media_timestamp'] !== null && $cached['media_timestamp'] >= $oldest)) {
-                    $gone[]  = $cached['id'];
-                    $files[] = $cached['local_file'];
-                }
-            }
-            if ($gone) {
-                $this->store->delete($gone);
-                foreach ($files as $file) {
-                    ImageCache::remove($file);
-                }
-                $stats['removed'] = \count($gone);
             }
         }
-
-        if ($storeImages) {
-            $stats['images'] = $this->downloadMissing();
+        if ($gone) {
+            $this->store->delete($gone);
+            $stats['removed'] = \count($gone);
         }
 
         return $stats;
     }
 
-    /** Stores the images that have no local copy yet. @return int number of images downloaded */
-    public function downloadMissing(): int
+    /** Stores the images that have no local copy yet, within the budget of $images. @return int number downloaded */
+    public function downloadMissing(ImageCache $images, int $deadline): int
     {
         // Links that failed repeatedly (not an image, 403, expired) are skipped, but get a fresh chance once a week.
-        $reset = (int) $this->store->getMeta('dl_reset_at');
-        if (time() - $reset > 7 * 86400) {
+        if (time() - (int) $this->store->getMeta('dl_reset_at') > 7 * 86400) {
             $this->store->resetDownloadFailures();
             $this->store->setMeta('dl_reset_at', (string) time());
         }
 
         $done = 0;
-        foreach ($this->store->withoutLocalFile(self::MAX_DOWNLOADS, self::MAX_FAILS) as $row) {
+        foreach ($this->store->withoutLocalFile(100, self::MAX_FAILS) as $row) {
+            if ($images->exhausted() || time() >= $deadline) {
+                break;
+            }
             $url = Item::imageUrl($row);
-            $file = $url === '' ? '' : $this->images->store($row['instagram_id'], $url);
+            if ($url === '') {
+                continue;
+            }
+            // Instagram keeps the key of earlier versions, so their file names stay.
+            $key  = ($row['source_key'] === 'instagram' ? '' : $row['source_key'] . '|') . $row['instagram_id'];
+            $file = '';
+            // The standard YouTube thumbnail has black bars; the widescreen one does not exist for every video.
+            if (str_contains($url, '//i.ytimg.com/')) {
+                $file = $images->store($key, str_replace('/hqdefault.', '/maxresdefault.', $url));
+            }
+            $file = $file !== '' ? $file : $images->store($key, $url);
             if ($file !== '') {
-                $this->store->setLocalFile($row['id'], $file);
-                ++$done;
+                if ($this->store->setLocalFile($row['id'], $file)) {
+                    ++$done;
+                } else {
+                    ImageCache::remove($file);
+                }
+            } elseif ($images->isFull()) {
+                break; // not the post's fault
             } else {
                 $this->store->markDownloadFailed($row['id']);
             }
         }
 
         return $done;
+    }
+
+    /**
+     * Runs $one for every source, the longest not synchronised first, so that sources left out for lack of time get their
+     * turn next time. A source that fails or is left out does not stop the others.
+     *
+     * @param array<string,array<string,mixed>>                        $sources
+     * @param callable(string,array<string,mixed>):array<string,int> $one
+     * @return array{totals:array<string,int>,done:int,errors:array<int,array{source:string,message:string}>,skipped:int,failure:?\Throwable}
+     */
+    public static function each(array $sources, int $deadline, callable $one, string $skippedMessage): array
+    {
+        uasort($sources, static fn (array $a, array $b): int => strcmp((string) ($a['synced_at'] ?? ''), (string) ($b['synced_at'] ?? '')));
+        $out = ['totals' => ['fetched' => 0, 'new' => 0, 'updated' => 0, 'removed' => 0, 'skipped' => 0], 'done' => 0, 'errors' => [], 'skipped' => 0, 'failure' => null];
+        foreach ($sources as $key => $source) {
+            if (time() >= $deadline) {
+                ++$out['skipped'];
+                $out['errors'][] = ['source' => (string) $key, 'message' => $skippedMessage];
+                continue;
+            }
+            try {
+                foreach ($one((string) $key, $source) as $name => $value) {
+                    $out['totals'][$name] += $value;
+                }
+                ++$out['done'];
+            } catch (\Throwable $e) {
+                $out['failure'] ??= $e;
+                $out['errors'][] = ['source' => (string) $key, 'message' => mb_substr($e->getMessage(), 0, 250)];
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -128,6 +175,7 @@ final class Syncer
             'name'            => mb_substr(Item::text($p['name'] ?? ''), 0, 120),
             'account_type'    => mb_substr(preg_replace('/[^A-Za-z_]/', '', (string) ($p['account_type'] ?? '')) ?? '', 0, 30),
             'followers_count' => $num($p['followers_count'] ?? null),
+            'follows_count'   => $num($p['follows_count'] ?? null),
             'media_count'     => $num($p['media_count'] ?? null),
             'synced_at'       => Factory::getDate()->toSql(),
         ];

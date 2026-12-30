@@ -72,7 +72,7 @@ function setAdminLanguage(site, lang) {
 }
 /** Forgets the start / callback counters of this machine (30 per 10 minutes) so repeated runs do not starve each other. */
 function resetTplLimits(site) {
-	sql(site, `DELETE FROM jos_uxstudio_ratelimit WHERE bucket IN (SHA1('tpl:start|::1'), SHA1('tpl:cb|::1'), SHA1('tpl:start|127.0.0.1'), SHA1('tpl:cb|127.0.0.1'), SHA1('tpl:start|0000000000000000/64'))`);
+	sql(site, 'DELETE FROM jos_uxstudio_ratelimit');
 }
 function createTestUser(site) {
 	dropTestUser(site);

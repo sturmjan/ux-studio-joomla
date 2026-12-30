@@ -1,0 +1,10 @@
+#uxs-root .uxs-icons-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--uxs-sp-2); }
+#uxs-root .uxs-icons-tile { display: flex; flex-direction: column; align-items: center; gap: var(--uxs-sp-2); padding: var(--uxs-sp-3); border: 1px solid var(--uxs-border); border-radius: 6px; background: var(--uxs-surface); color: var(--uxs-text); overflow-wrap: anywhere; text-align: center; }
+#uxs-root button.uxs-icons-tile { font: inherit; cursor: pointer; }
+#uxs-root button.uxs-icons-tile:hover:not(:disabled) { border-color: var(--uxs-brand); }
+#uxs-root button.uxs-icons-tile:disabled { cursor: default; opacity: 0.6; }
+#uxs-root .uxs-icons-preview { display: inline-block; width: 28px; height: 28px; background: currentColor; }
+#uxs-root .uxs-icons-lib { border: 1px solid var(--uxs-border); border-radius: 6px; padding: var(--uxs-sp-3); margin: 0 0 var(--uxs-sp-3); }
+#uxs-root .uxs-icons-lib legend { float: none; width: auto; font-size: inherit; padding: 0 var(--uxs-sp-2); margin: 0; }
+#uxs-root .uxs-icons-lib label { display: flex; align-items: baseline; gap: var(--uxs-sp-2); margin: var(--uxs-sp-2) 0; }
+#uxs-root .uxs-icons-lib .uxs-icons-sub { margin-inline-start: var(--uxs-sp-5); }

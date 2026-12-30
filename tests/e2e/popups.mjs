@@ -114,10 +114,7 @@ async function runSite(browser, site) {
 		const next = { ...base, ...patch };
 		sql(db, `DELETE FROM jos_uxstudio_settings WHERE module='exit-popup'; INSERT INTO jos_uxstudio_settings (module, data, updated_at) VALUES ('exit-popup', ${hex(JSON.stringify(next))}, NOW())`);
 	};
-	const resetRate = () => {
-		const buckets = ['127.0.0.1', '::1'].map((ip) => `'${crypto.createHash('sha1').update(`exit-popup|POST subscribe|${ip}`).digest('hex')}'`);
-		sql(db, `DELETE FROM jos_uxstudio_ratelimit WHERE bucket IN (${buckets.join(',')})`);
-	};
+	const resetRate = () => sql(db, 'DELETE FROM jos_uxstudio_ratelimit');
 	const setLang = (lang) => {
 		for (const [id] of stash.users) sql(db, `UPDATE jos_users SET params=${hex(JSON.stringify(lang ? { admin_language: lang } : {}))} WHERE id=${Number(id)}`);
 	};

@@ -107,3 +107,40 @@
 .uxs-form__status.is-success { color: var(--uxs-form-ok); }
 .uxs-form__status.is-error { color: var(--uxs-form-error); }
 .uxs-form__captcha { margin-top: 1rem; }
+
+/* Star rating, NPS and slider. */
+.uxs-form__stars { display: flex; flex-wrap: wrap; }
+.uxs-form .uxs-form__star {
+	position: relative;
+	cursor: pointer;
+	margin: 0;
+	padding: 0 2px;
+	font-size: 2rem;
+	line-height: 1.2;
+	color: #8b939f;
+}
+.uxs-form__star input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.uxs-form__star input:checked + span { color: #f59e0b; }
+/* Kept apart from the rule above: a browser without :has() drops the whole rule. */
+.uxs-form__star:has(~ .uxs-form__star input:checked) span { color: #f59e0b; }
+.uxs-form__star input:focus-visible + span { outline: 2px solid var(--uxs-form-accent); border-radius: 4px; }
+.uxs-form__nps { display: flex; flex-wrap: wrap; gap: 6px; }
+.uxs-form .uxs-form__score {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	margin: 0;
+	padding: 6px 8px;
+	border: 1px solid var(--uxs-form-border);
+	border-radius: var(--uxs-form-radius);
+	font-weight: 400;
+	cursor: pointer;
+}
+.uxs-form__score input { accent-color: var(--uxs-form-accent); }
+.uxs-form input[type='range'] { width: 100%; margin: 0; min-height: 32px; accent-color: var(--uxs-form-accent); }
+.uxs-form__scale-ends { display: flex; justify-content: space-between; gap: 12px; font-size: 0.8em; opacity: 0.8; }
+.uxs-form__scale-ends output { font-weight: 700; }
+.uxs-form-closed { padding: 14px 18px; border: 1px solid #e5e7eb; border-radius: 8px; background: #f9fafb; color: #374151; }
+
+/* Templates often size legends as headings; keep them like the other labels. */
+.uxs-form legend { font-size: inherit; }

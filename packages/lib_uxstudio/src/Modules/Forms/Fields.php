@@ -12,7 +12,7 @@ use Joomla\CMS\Filter\InputFilter;
  */
 final class Fields
 {
-    public const TYPES = ['text', 'email', 'tel', 'url', 'number', 'date', 'textarea', 'select', 'radio', 'checkbox_group', 'checkbox', 'acceptance', 'file', 'hidden', 'html'];
+    public const TYPES = ['text', 'email', 'tel', 'url', 'number', 'date', 'textarea', 'select', 'radio', 'checkbox_group', 'checkbox', 'acceptance', 'file', 'hidden', 'html', 'rating', 'nps', 'slider'];
 
     /** Layout-only type: no value is submitted. */
     public const LAYOUT = ['html'];
@@ -122,6 +122,9 @@ final class Fields
         if ($type === 'number') {
             $field['min'] = self::nullableFloat($in['min'] ?? null);
             $field['max'] = self::nullableFloat($in['max'] ?? null);
+        }
+        if (\in_array($type, ScaleFields::TYPES, true)) {
+            $field = array_merge($field, ScaleFields::attributes($type, $in));
         }
         if ($type === 'textarea') {
             $field['rows'] = max(2, min(20, (int) ($in['rows'] ?? 5)));

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extension type="module" client="site" method="upgrade">
+	<name>mod_uxstudio_search</name>
+	<author>UX1</author>
+	<creationDate>2026-12</creationDate>
+	<copyright>(C) UX1</copyright>
+	<license>GNU General Public License version 2 or later</license>
+	<authorEmail>info@ux1.cz</authorEmail>
+	<authorUrl>https://ux1.cz</authorUrl>
+	<version>0.1.0</version>
+	<description>MOD_UXSTUDIO_SEARCH_XML_DESCRIPTION</description>
+	<namespace path="src">Ux1\Module\UxStudioSearch</namespace>
+	<files>
+		<folder module="mod_uxstudio_search">services</folder>
+		<folder>src</folder>
+		<folder>tmpl</folder>
+		<folder>language</folder>
+	</files>
+	<languages folder="language">
+		<language tag="en-GB">en-GB/mod_uxstudio_search.ini</language>
+		<language tag="en-GB">en-GB/mod_uxstudio_search.sys.ini</language>
+		<language tag="cs-CZ">cs-CZ/mod_uxstudio_search.ini</language>
+		<language tag="cs-CZ">cs-CZ/mod_uxstudio_search.sys.ini</language>
+	</languages>
+	<config>
+		<fields name="params">
+			<fieldset name="basic">
+				<field name="display" type="list" label="MOD_UXSTUDIO_SEARCH_DISPLAY" default="field">
+					<option value="field">MOD_UXSTUDIO_SEARCH_DISPLAY_FIELD</option>
+					<option value="results">MOD_UXSTUDIO_SEARCH_DISPLAY_RESULTS</option>
+				</field>
+				<field name="design" type="list" label="MOD_UXSTUDIO_SEARCH_DESIGN" default="">
+					<option value="">JGLOBAL_USE_GLOBAL</option>
+					<option value="classic">MOD_UXSTUDIO_SEARCH_DESIGN_CLASSIC</option>
+					<option value="minimal">MOD_UXSTUDIO_SEARCH_DESIGN_MINIMAL</option>
+					<option value="pill">MOD_UXSTUDIO_SEARCH_DESIGN_PILL</option>
+					<option value="command">MOD_UXSTUDIO_SEARCH_DESIGN_COMMAND</option>
+					<option value="overlay">MOD_UXSTUDIO_SEARCH_DESIGN_OVERLAY</option>
+					<option value="hero">MOD_UXSTUDIO_SEARCH_DESIGN_HERO</option>
+				</field>
+				<field name="results_layout" type="list" label="MOD_UXSTUDIO_SEARCH_LAYOUT" default="">
+					<option value="">JGLOBAL_USE_GLOBAL</option>
+					<option value="list">MOD_UXSTUDIO_SEARCH_LAYOUT_LIST</option>
+					<option value="cards">MOD_UXSTUDIO_SEARCH_LAYOUT_CARDS</option>
+					<option value="compact">MOD_UXSTUDIO_SEARCH_LAYOUT_COMPACT</option>
+				</field>
+				<field name="placeholder" type="text" label="MOD_UXSTUDIO_SEARCH_PLACEHOLDER" maxlength="150" />
+			</fieldset>
+			<fieldset name="advanced">
+				<field name="layout" type="modulelayout" label="JFIELD_ALT_LAYOUT_LABEL" class="form-select" validate="moduleLayout" />
+				<field name="moduleclass_sfx" type="textarea" label="COM_MODULES_FIELD_MODULECLASS_SFX_LABEL" rows="3" validate="CssIdentifier" />
+				<field name="cache" type="hidden" default="0" />
+			</fieldset>
+		</fields>
+	</config>
+</extension>

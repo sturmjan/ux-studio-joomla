@@ -9,6 +9,62 @@ final class Item
 {
     public const TYPES = ['IMAGE', 'VIDEO', 'CAROUSEL_ALBUM'];
 
+    /** Longest stored address (the column width); the CDN links of the networks are long. */
+    public const MAX_URL = 2048;
+
+    /** Other networks also have posts that are text only. */
+    private const SOCIAL_TYPES = ['IMAGE', 'VIDEO', 'CAROUSEL_ALBUM', 'TEXT'];
+
+    /** The only players that are ever framed. */
+    private const EMBEDS = '#^https://(www\.youtube-nocookie\.com/embed/|www\.tiktok\.com/|www\.facebook\.com/plugins/video\.php\?)#';
+
+    /**
+     * One post of a YouTube, Pinterest, Facebook, TikTok or LinkedIn source (the shape of PublicFeeds) as a media row.
+     * An address that is too long or not https is left out, the post itself is kept.
+     *
+     * @param array<string,mixed> $raw
+     * @return array<string,mixed>|null
+     */
+    public static function fromSocial(string $source, array $raw): ?array
+    {
+        $id = \is_scalar($raw['id'] ?? null) ? (string) $raw['id'] : '';
+        if (!preg_match('/^[A-Za-z0-9_:-]{1,64}$/', $id)) {
+            return null;
+        }
+        $secure  = static function (mixed $v): string {
+            $url = self::url($v);
+
+            return str_starts_with(strtolower($url), 'https://') ? $url : '';
+        };
+        $embed   = $secure($raw['embed'] ?? '');
+        $caption = self::text($raw['caption'] ?? '');
+        $number  = static fn (mixed $v): ?int => is_numeric($v) && $v >= 0 ? (int) $v : null;
+
+        return [
+            'source_key'      => $source,
+            'instagram_id'    => $id,
+            'media_type'      => \in_array($raw['type'] ?? '', self::SOCIAL_TYPES, true) ? (string) $raw['type'] : 'IMAGE',
+            'media_url'       => '',
+            'thumbnail_url'   => $secure($raw['image'] ?? ''),
+            'permalink'       => $secure($raw['permalink'] ?? ''),
+            'embed_url'       => preg_match(self::EMBEDS, $embed) ? $embed : '',
+            'title'           => mb_substr(trim(strip_tags(self::text($raw['title'] ?? ''))), 0, 500),
+            'caption'         => $caption === '' ? null : $caption,
+            'hashtags'        => self::hashtags($caption),
+            'media_timestamp' => self::date((int) ($raw['time'] ?? 0)),
+            'like_count'      => $number($raw['likes'] ?? null),
+            'comments_count'  => $number($raw['comments'] ?? null),
+            'view_count'      => $number($raw['views'] ?? null),
+            'duration'        => $number($raw['duration'] ?? null),
+        ];
+    }
+
+    /** A unix time as a UTC datetime, null for nothing or for a date no calendar should have to hold. */
+    public static function date(int $time): ?string
+    {
+        return $time > 0 && $time < 4102444800 ? gmdate('Y-m-d H:i:s', $time) : null;
+    }
+
     /**
      * @param array<string,mixed> $raw
      * @return array<string,mixed>|null null when the item is unusable
@@ -45,7 +101,7 @@ final class Item
         $ts = null;
         if (!empty($raw['timestamp']) && \is_string($raw['timestamp'])) {
             $time = strtotime($raw['timestamp']);
-            $ts   = $time ? gmdate('Y-m-d H:i:s', $time) : null;
+            $ts   = $time ? self::date($time) : null;
         }
 
         return [
@@ -76,7 +132,7 @@ final class Item
     public static function url(mixed $value): string
     {
         $url = \is_string($value) ? trim($value) : '';
-        if ($url === '' || \strlen($url) > 1000 || preg_match('/[\x00-\x20\x7f"<>\\\\]/', $url)) {
+        if ($url === '' || \strlen($url) > self::MAX_URL || preg_match('/[\x00-\x20\x7f"<>\\\\]/', $url)) {
             return '';
         }
 

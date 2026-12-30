@@ -77,3 +77,42 @@ Postup práce: každou oblast staví Sonnet agent, kontroluje Opus (bezpečnost,
 - [x] Živé ověření na jednorázovém webu Joomla 5.4.10 (tests/e2e/seo.mjs)
 - [ ] Ověřit na Joomle 6 a z čistého instalačního zipu
 - [ ] Ověřit hreflang na vícejazyčném webu, IndexNow a obnovu Facebooku na veřejné doméně
+
+## F6 Dorovnání s WP 0.40.0 a 0.41.0, 1. vlna (2026-12-30, větev feature/wp-parity)
+- [x] SEO: autor obsahu se nezveřejňuje, dokud se nezapne (schema, meta author, „Written by“, markdown pro AI) - ověřeno na J5 v obou polohách (bez jádrového plg_system_schemaorg)
+- [x] Formuláře: uzavření datem a počtem odpovědí s vlastní zprávou - ověřeno na J5
+- [x] Formuláře: pole hodnocení, NPS a posuvník - ověřeno na J5
+- [x] Formuláře: statistiky, živý náhled, zpět/znovu, průvodce novým formulářem - ověřeno na J5
+- [x] Formuláře: obě chyby z WP 0.40.0 - jedna příloha projde (J5); poškozený skript tu nemá obdobu, pro jistotu `method="post"`
+- [x] Formuláře na J6: `node tests/e2e/forms-parity.mjs j6` bez chyby
+- [x] SEO přepínač na J6 v obou polohách
+- [x] Autor ručně zapsaný v metadatech článku zůstává (J5 i J6, i s tmpl=component a na domovské stránce s jedním článkem)
+- [x] Opravy z nezávislé recenze: statistiky nesmí shodit odeslání, meta author na tmpl=component a domovské stránce, HMAC klíče rate limitu a IPv6 /64, neplatný rozsah posuvníku se odmítne, maximum hodnocení se drží u odpovědi, popisky dnů bez času
+- [x] `tests/e2e/forms.mjs j5` bez chyby
+- [ ] Uzavření a statistiky se zapnutou page cache Joomly
+- [ ] Současné odeslání na formulář s limitem (zámek) pod souběhem
+- [ ] `npm run typecheck`: 3 starší chyby v `admin-app/src/app/App.tsx`
+
+## F7 Dorovnání s WP: Mapy, Tabulky, Ikony (2026-12-30, větev feature/wp-parity)
+- [x] Mapy + mod_uxstudio_map (docs/modules/maps.md)
+- [x] Tabulky + mod_uxstudio_table (docs/modules/tables.md)
+- [x] Ikony (docs/modules/icon-libraries.md)
+- [x] `node tests/e2e/content-blocks.mjs` bez chyby na J5 i J6
+- [ ] Ověřit mapy s platným klíčem Mapy.com, Mapbox a Google (klíče při vývoji nebyly)
+- [ ] Ověřit instalaci a update z čistého zipu, práva uživatele bez core.admin a CSP ve vynuceném režimu
+- [ ] Výběr ikony v editoru článku (plugin editors-xtd) - nerozhodnuto
+
+## F8 Dorovnání s WP: Social Feed (2026-12-30, větev feature/wp-parity)
+- [x] Přihlášení Instagramu přes broker UX1, starší připojení funguje dál
+- [x] YouTube, Pinterest, Facebook, TikTok, LinkedIn, editor výpisů (docs/modules/instagram-feed.md)
+- [x] `node tests/e2e/social-feed.mjs` bez chyby na J5 i J6 (brokery a sítě simulované)
+- [ ] Sloučit a nasadit v CA `feature/joomla-sites` a `feature/social-broker` (migrace, klíče aplikací)
+- [ ] Ověřit skutečné přihlášení a data všech sítí
+- [ ] Ověřit instalaci a update z čistého zipu, práva uživatele bez core.admin a CSP ve vynuceném režimu
+
+## F9 Dorovnání s WP: AI vyhledávání (2026-12-30, větev feature/wp-parity)
+- [x] Modul ai-search (hledání podle klíčových slov v článcích, bez AI služby), {uxssearch}, {uxssearchresults}, mod_uxstudio_search (docs/modules/ai-search.md)
+- [x] `php tests/e2e/ai-search-units.php` a `node tests/e2e/ai-search.mjs` bez chyby na J5 i J6
+- [ ] Ověřit na velkém webu (rychlost dotazu, strop 200 kandidátů)
+- [ ] Ověřit instalaci a update z čistého zipu a CSP ve vynuceném režimu
+- [ ] Rozhodnout, zda název „AI vyhledávání“ ponechat, když modul AI nevolá
