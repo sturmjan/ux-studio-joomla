@@ -1,0 +1,14 @@
+#uxs-root .uxs-tables-editor { display: grid; gap: var(--uxs-sp-4); grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1200px) { #uxs-root .uxs-tables-editor { grid-template-columns: minmax(0, 1fr) 280px; } }
+#uxs-root .uxs-tables-grid { overflow: auto; max-height: 65vh; border: 1px solid var(--uxs-border); border-radius: 6px; }
+#uxs-root .uxs-tables-grid table { border-collapse: collapse; width: max-content; min-width: 100%; }
+#uxs-root .uxs-tables-grid th { background: var(--uxs-surface-2, var(--uxs-surface)); color: var(--uxs-text-soft); font-weight: 600; padding: 2px var(--uxs-sp-2); border: 1px solid var(--uxs-border); text-align: center; }
+#uxs-root .uxs-tables-grid thead th { position: sticky; top: 0; z-index: 1; }
+#uxs-root .uxs-tables-grid th.is-active { color: var(--uxs-text); box-shadow: inset 0 -2px 0 var(--uxs-brand); }
+#uxs-root .uxs-tables-grid td { border: 1px solid var(--uxs-border); padding: 0; }
+#uxs-root .uxs-tables-grid td input { width: 100%; min-width: 140px; margin: 0; border: 0; border-radius: 0; background: transparent; color: var(--uxs-text); padding: var(--uxs-sp-2); box-shadow: none; }
+#uxs-root .uxs-tables-grid td input:focus { outline: 2px solid var(--uxs-brand); outline-offset: -2px; }
+#uxs-root .uxs-tables-grid tr.is-head td input, #uxs-root .uxs-tables-grid tr.is-foot td input { font-weight: 700; }
+#uxs-root .uxs-tables-fields { display: flex; flex-direction: column; gap: var(--uxs-sp-3); }
+#uxs-root .uxs-tables-fields label { display: flex; flex-direction: column; gap: var(--uxs-sp-1); margin: 0; }
+#uxs-root .uxs-tables-fields label.uxs-tables-check { flex-direction: row; align-items: center; gap: var(--uxs-sp-2); }

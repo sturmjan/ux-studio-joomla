@@ -1,0 +1,8 @@
+{
+	"id": "tables",
+	"name": "Tables",
+	"description": "Build tables in a grid editor (paste from Excel, CSV import and export) and embed them with {uxstable N} or a Joomla module.",
+	"group": "content",
+	"icon": "table",
+	"settings": true
+}
