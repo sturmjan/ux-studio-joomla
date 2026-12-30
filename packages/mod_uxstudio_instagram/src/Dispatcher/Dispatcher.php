@@ -36,6 +36,7 @@ class Dispatcher extends AbstractModuleDispatcher
         $params = $data['params'];
         try {
             $data['html'] = $module->renderFront([
+                'feed_id'      => (int) $params->get('feed_id', 0),
                 'heading'      => (string) $params->get('heading', ''),
                 'layout'       => (string) $params->get('layout_mode', ''),
                 'count'        => (int) $params->get('count', 0) ?: '',

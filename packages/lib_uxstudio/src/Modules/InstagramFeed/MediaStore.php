@@ -67,7 +67,7 @@ final class MediaStore
         $cut = time() - $ttl;
         $db->setQuery(
             $db->createQuery()->delete($db->quoteName(self::META))
-                ->where($db->quoteName('name') . ' = :n')->where('CAST(' . $db->quoteName('value') . ' AS UNSIGNED) < :c')
+                ->where($db->quoteName('name') . ' = :n')->where('CAST(SUBSTRING_INDEX(' . $db->quoteName('value') . ", ':', 1) AS UNSIGNED) < :c")
                 ->bind(':n', $name)->bind(':c', $cut, ParameterType::INTEGER)
         )->execute();
 
@@ -84,6 +84,49 @@ final class MediaStore
         }
 
         return true;
+    }
+
+    /** Reads a value and removes it; only one of two concurrent callers gets it. */
+    public function takeMeta(string $name): string
+    {
+        $value = $this->getMeta($name);
+        if ($value === '') {
+            return '';
+        }
+        $this->deleteMeta($name);
+
+        return $this->db->getAffectedRows() === 1 ? $value : '';
+    }
+
+    /** Removes values with this name prefix that were written before $before (UTC, SQL format). */
+    public function deleteMetaOlder(string $prefix, string $before): void
+    {
+        $db   = $this->db;
+        $like = $db->escape($prefix, true) . '%';
+        $db->setQuery(
+            $db->createQuery()->delete($db->quoteName(self::META))->where($db->quoteName('name') . ' LIKE :p')->where($db->quoteName('updated_at') . ' < :b')
+                ->bind(':p', $like)->bind(':b', $before)
+        )->execute();
+    }
+
+    /** Runs $work in a transaction while the value of $name is locked and still $expected. */
+    public function whileMeta(string $name, string $expected, callable $work): bool
+    {
+        $db = $this->db;
+        $db->transactionStart();
+        try {
+            $sql  = 'SELECT ' . $db->quoteName('value') . ' FROM ' . $db->quoteName(self::META) . ' WHERE ' . $db->quoteName('name') . ' = ' . $db->quote($name) . ' FOR UPDATE';
+            $same = (string) $db->setQuery($sql)->loadResult() === $expected;
+            if ($same) {
+                $work();
+            }
+            $db->transactionCommit();
+
+            return $same;
+        } catch (\Throwable $e) {
+            $db->transactionRollback();
+            throw $e;
+        }
     }
 
     public function deleteMeta(string $name): void
@@ -109,7 +152,8 @@ final class MediaStore
     public function upsert(array $row): string
     {
         $db       = $this->db;
-        $existing = $this->byInstagramId($row['instagram_id']);
+        $source   = (string) ($row['source_key'] ?? 'instagram');
+        $existing = $this->byInstagramId($row['instagram_id'], $source);
         $now      = Factory::getDate()->toSql();
 
         $values = [
@@ -123,10 +167,15 @@ final class MediaStore
             'like_count'      => $row['like_count'],
             'comments_count'  => $row['comments_count'],
             'synced_at'       => $now,
+            'title'           => (string) ($row['title'] ?? ''),
+            'embed_url'       => (string) ($row['embed_url'] ?? ''),
+            'view_count'      => $row['view_count'] ?? null,
+            'duration'        => $row['duration'] ?? null,
         ];
 
         if ($existing === null) {
             $values['instagram_id'] = $row['instagram_id'];
+            $values['source_key']   = $source;
             $values['local_file']   = '';
             // insertObject() binds every value; null properties are skipped (the columns are nullable).
             $object = (object) $values;
@@ -143,11 +192,12 @@ final class MediaStore
     }
 
     /** @return array<string,mixed>|null */
-    public function byInstagramId(string $instagramId): ?array
+    public function byInstagramId(string $instagramId, string $source = 'instagram'): ?array
     {
         $db  = $this->db;
         $row = $db->setQuery(
-            $db->createQuery()->select('*')->from($db->quoteName(self::MEDIA))->where($db->quoteName('instagram_id') . ' = :i')->bind(':i', $instagramId)
+            $db->createQuery()->select('*')->from($db->quoteName(self::MEDIA))->where($db->quoteName('instagram_id') . ' = :i')
+                ->where($db->quoteName('source_key') . ' = :s')->bind(':i', $instagramId)->bind(':s', $source)
         )->loadAssoc();
 
         return \is_array($row) ? $this->format($row) : null;
@@ -194,9 +244,32 @@ final class MediaStore
         $db->setQuery($db->createQuery()->delete($db->quoteName(self::MEDIA))->whereIn($db->quoteName('id'), $ids))->execute();
     }
 
-    public function clear(): void
+    /** Removes all posts, or those of one source. Before the source_key column exists everything is Instagram. */
+    public function clear(?string $source = null): void
     {
-        $this->db->setQuery('DELETE FROM ' . $this->db->quoteName(self::MEDIA))->execute();
+        $db = $this->db;
+        $q  = $db->createQuery()->delete($db->quoteName(self::MEDIA));
+        if ($source !== null && $this->hasSources()) {
+            $q->where($db->quoteName('source_key') . ' = :s')->bind(':s', $source);
+        }
+        $db->setQuery($q)->execute();
+    }
+
+    /** False on a site whose migration has not run yet (public pages must keep working then). */
+    public function hasSources(): bool
+    {
+        static $has = false;
+        if (!$has) {
+            $db = $this->db;
+            try {
+                $db->setQuery($db->createQuery()->select($db->quoteName('source_key'))->from($db->quoteName(self::MEDIA)), 0, 1)->loadResult();
+                $has = true;
+            } catch (\Throwable $e) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -224,19 +297,35 @@ final class MediaStore
     }
 
     /**
-     * Visible posts for the front end, newest first (hashtag filtering is done by the caller on this window).
+     * Visible posts for the front end (hashtag filtering is done by the caller on this window).
      *
-     * @param string[] $types allowed media types
+     * @param string[]      $types   allowed media types, empty = all
+     * @param string[]|null $sources source keys, null = all sources
      * @return array<int,array<string,mixed>>
      */
-    public function visible(array $types, int $limit): array
+    public function visible(array $types, int $limit, ?array $sources = null, string $sort = 'newest'): array
     {
         $db = $this->db;
         $q  = $db->createQuery()->select('*')->from($db->quoteName(self::MEDIA))->where($db->quoteName('is_hidden') . ' = 0');
         if ($types) {
             $q->whereIn($db->quoteName('media_type'), $types, ParameterType::STRING);
         }
-        $q->order($db->quoteName('media_timestamp') . ' DESC, ' . $db->quoteName('id') . ' DESC');
+        if ($sources !== null) {
+            if ($this->hasSources()) {
+                $q->whereIn($db->quoteName('source_key'), $sources ?: [''], ParameterType::STRING);
+            } elseif (!\in_array('instagram', $sources, true)) {
+                return [];
+            }
+        }
+        $time   = $db->quoteName('media_timestamp');
+        $newest = $time . ' DESC, ' . $db->quoteName('id') . ' DESC';
+        $q->order(match ($sort) {
+            'oldest'   => $time . ' ASC, ' . $db->quoteName('id') . ' ASC',
+            'likes'    => $db->quoteName('like_count') . ' DESC, ' . $newest,
+            'comments' => $db->quoteName('comments_count') . ' DESC, ' . $newest,
+            'random'   => 'RAND()',
+            default    => $newest,
+        });
         $rows = $db->setQuery($q, 0, max(1, min(200, $limit)))->loadAssocList() ?: [];
 
         return array_map(fn (array $r) => $this->format($r), $rows);
@@ -277,12 +366,14 @@ final class MediaStore
         $db->setQuery($db->createQuery()->update($db->quoteName(self::MEDIA))->set($db->quoteName('dl_fail') . ' = 0')->where($db->quoteName('dl_fail') . ' > 0'))->execute();
     }
 
-    /** @return array<int,array{id:int,instagram_id:string,media_timestamp:?string,local_file:string}> */
-    public function index(): array
+    /** @return array<int,array{id:int,instagram_id:string,media_timestamp:?string,local_file:string}> posts of one source, newest first */
+    public function index(string $source = 'instagram'): array
     {
         $db   = $this->db;
         $rows = $db->setQuery(
             $db->createQuery()->select($db->quoteName(['id', 'instagram_id', 'media_timestamp', 'local_file']))->from($db->quoteName(self::MEDIA))
+                ->where($db->quoteName('source_key') . ' = :s')->bind(':s', $source)
+                ->order($db->quoteName('media_timestamp') . ' DESC, ' . $db->quoteName('id') . ' DESC')
         )->loadAssocList() ?: [];
 
         return array_map(static fn (array $r) => [
@@ -291,6 +382,23 @@ final class MediaStore
             'media_timestamp' => $r['media_timestamp'] === null ? null : (string) $r['media_timestamp'],
             'local_file'      => (string) $r['local_file'],
         ], $rows);
+    }
+
+    /** @return array<string,int> number of posts by source key, empty before the migration ran */
+    public function countBySource(): array
+    {
+        if (!$this->hasSources()) {
+            return [];
+        }
+        $db  = $this->db;
+        $out = [];
+        foreach ($db->setQuery(
+            $db->createQuery()->select([$db->quoteName('source_key'), 'COUNT(*) AS ' . $db->quoteName('n')])->from($db->quoteName(self::MEDIA))->group($db->quoteName('source_key'))
+        )->loadAssocList() ?: [] as $row) {
+            $out[(string) $row['source_key']] = (int) $row['n'];
+        }
+
+        return $out;
     }
 
     public function count(bool $hiddenOnly = false): int
@@ -343,6 +451,11 @@ final class MediaStore
             'local_file'      => (string) $row['local_file'],
             'is_hidden'       => (bool) $row['is_hidden'],
             'synced_at'       => (string) $row['synced_at'],
+            'source_key'      => (string) ($row['source_key'] ?? 'instagram'),
+            'title'           => (string) ($row['title'] ?? ''),
+            'embed_url'       => (string) ($row['embed_url'] ?? ''),
+            'view_count'      => isset($row['view_count']) ? (int) $row['view_count'] : null,
+            'duration'        => isset($row['duration']) ? (int) $row['duration'] : null,
         ];
     }
 }

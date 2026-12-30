@@ -37,7 +37,7 @@ const TMP = path.join(os.tmpdir(), 'uxs-e2e-media').replace(/\\/g, '/');
 const ca = (q) => sql('centrani_joomla', q);
 
 // Expected browser noise: the SSRF probe, the CA page of the Instagram connect step, intentionally broken requests.
-const EXPECTED = [/challenges.cloudflare.com/, /Failed to load resource.*status of 400/, /Direct access to Joomla\.editors\.instances is deprecated/, /HTTP 40[34] .*centrani|_ca-wt-joomla/, /HTTP 422 /, /HTTP 409 /, /HTTP 500 .*service-requests/, /Failed to load resource.*(40[34]|422|409|500)/];
+const EXPECTED = [/challenges.cloudflare.com/, /Failed to load resource.*status of 400/, /Direct access to Joomla\.editors\.instances is deprecated/, /HTTP 40[34] .*centrani|_ca-wt-joomla/, /HTTP (403|424|502) .*instagram-feed/, /status of (424|502)/, /HTTP 422 /, /HTTP 409 /, /HTTP 500 .*service-requests/, /Failed to load resource.*(40[34]|422|409|500)/];
 
 const siteDir = (site) => `${HTDOCS}/${site.db}`;
 const T = (site) => (n) => `jos_${n}`; // prefix is jos_ on both sites
@@ -608,28 +608,21 @@ async function instagramPart(site, ctxs, c) {
 	c.ok(await page.getByRole('button', { name: 'Synchronise now' }).isDisabled(), 'Synchronise is disabled without an account');
 	await shot(page, `media-${site.key}-instagram-overview-light`);
 	if (paired) {
-		// click Connect: the browser is taken to the Central App (it has no Meta application configured locally, so it shows an error page)
-		const [resp] = await Promise.all([page.waitForNavigation({ waitUntil: 'load', timeout: 30000 }).catch(() => null), connectBtn.click()]);
-		await sleep(800);
-		const url = page.url();
-		c.ok(/instagram_auth/.test(url) || /_ca-wt-joomla/.test(url), `Connect hands the browser over to the Central App (${url.slice(0, 90)})`);
-		console.log(`NOTE instagram connect page says: ${(await page.locator('body').innerText().catch(() => '')).slice(0, 160).replace(/\s+/g, ' ')}`);
-		await shot(page, `media-${site.key}-instagram-ca-connect`);
-		void resp;
+		// The local Central App has no sign-in broker: the administrator is told and stays on the screen.
+		await connectBtn.click();
+		await sleep(2000);
+		c.ok(/option=com_uxstudio/.test(page.url()) && (await toastText(page)).length > 0, 'Connect without a broker ends in an error message');
+		await clearToasts(page);
 	} else {
-		c.ok(/not connected to the Central App|switched off/.test(txt), 'not paired: explanation shown');
+		c.ok(/not connected to UX1 Network app|switched off/.test(txt), 'not paired: explanation shown');
 	}
-	// callback with a garbage signature must end in an error toast in the SPA
-	await page.goto(`${site.url}/index.php?option=com_uxstudio&task=public.dispatch&format=json&route=instagram-feed/callback&connection_id=9&ig_user_id=1&ig_username=x&ig_account_type=BUSINESS&nonce=bad&ts=1&sig=bad`);
-	await page.waitForLoadState('load');
-	await sleep(1500);
-	c.ok(/ig=error/.test(page.url()) || /instagram-feed/.test(page.url()), `forged callback ends in the administration with an error (${page.url().slice(-70)})`);
-	if (/ig=error/.test(page.url())) {
-		await page.locator('#uxs-root').waitFor();
-		await settle(page);
-		c.ok(/could not be verified|connection failed|expired/i.test(await toastText(page)), 'error toast after the forged callback');
-	}
-	c.ok(sql(db, `SELECT value FROM jos_uxstudio_instagram_meta WHERE name='connection_id'`) === metaBefore, 'forged callback did not change the stored connection');
+	// a made up sign-in return is refused in the administration and changes nothing
+	await page.goto(`${site.url}/index.php?option=com_uxstudio&task=public.dispatch&format=json&route=instagram-feed/return&state=${'0'.repeat(32)}&ticket=${'a'.repeat(64)}`);
+	await page.locator('#uxs-root').waitFor();
+	await settle(page);
+	c.ok(/could not be finished|expired/i.test(await toastText(page)), 'error message after a made up sign-in return');
+	c.ok(!/uxs_oauth/.test(page.url()), 'sign-in parameters are removed from the address');
+	c.ok(sql(db, `SELECT value FROM jos_uxstudio_instagram_meta WHERE name='connection_id'`) === metaBefore, 'forged return did not change the stored connection');
 
 	// ---- 2. seed posts (CA has no Meta application, so no real sync is possible) + local images
 	fs.mkdirSync(igDir, { recursive: true });

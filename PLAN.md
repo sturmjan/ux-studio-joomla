@@ -101,3 +101,11 @@ Postup práce: každou oblast staví Sonnet agent, kontroluje Opus (bezpečnost,
 - [ ] Ověřit mapy s platným klíčem Mapy.com, Mapbox a Google (klíče při vývoji nebyly)
 - [ ] Ověřit instalaci a update z čistého zipu, práva uživatele bez core.admin a CSP ve vynuceném režimu
 - [ ] Výběr ikony v editoru článku (plugin editors-xtd) - nerozhodnuto
+
+## F8 Dorovnání s WP: Social Feed (2026-12-30, větev feature/wp-parity)
+- [x] Přihlášení Instagramu přes broker UX1, starší připojení funguje dál
+- [x] YouTube, Pinterest, Facebook, TikTok, LinkedIn, editor výpisů (docs/modules/instagram-feed.md)
+- [x] `node tests/e2e/social-feed.mjs` bez chyby na J5 i J6 (brokery a sítě simulované)
+- [ ] Sloučit a nasadit v CA `feature/joomla-sites` a `feature/social-broker` (migrace, klíče aplikací)
+- [ ] Ověřit skutečné přihlášení a data všech sítí
+- [ ] Ověřit instalaci a update z čistého zipu, práva uživatele bez core.admin a CSP ve vynuceném režimu

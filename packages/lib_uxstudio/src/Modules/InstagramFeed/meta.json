@@ -1,7 +1,7 @@
 {
 	"id": "instagram-feed",
-	"name": "Instagram Feed",
-	"description": "Show the latest posts of a connected Instagram account as a grid or carousel. Posts are pulled through UX1 Network app, cached in the database and the images are stored on your server.",
+	"name": "Social Feed",
+	"description": "Feeds from Instagram, Facebook, YouTube, TikTok, Pinterest and LinkedIn with an editor: layouts, post styles, headers and a live preview. Posts are cached in the database and the images are stored on your server.",
 	"group": "content",
 	"icon": "camera",
 	"settings": true

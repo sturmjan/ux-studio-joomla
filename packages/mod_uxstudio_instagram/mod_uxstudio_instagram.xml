@@ -25,6 +25,7 @@
 	<config>
 		<fields name="params">
 			<fieldset name="basic">
+				<field name="feed_id" type="number" label="MOD_UXSTUDIO_INSTAGRAM_FEED_ID" description="MOD_UXSTUDIO_INSTAGRAM_FEED_ID_DESC" default="0" min="0" filter="integer" />
 				<field name="heading" type="text" label="MOD_UXSTUDIO_INSTAGRAM_HEADING" description="MOD_UXSTUDIO_INSTAGRAM_HEADING_DESC" maxlength="190" />
 				<field name="layout_mode" type="list" label="MOD_UXSTUDIO_INSTAGRAM_LAYOUT" description="MOD_UXSTUDIO_INSTAGRAM_LAYOUT_DESC" default="" validate="options">
 					<option value="">MOD_UXSTUDIO_INSTAGRAM_USE_DEFAULT</option>

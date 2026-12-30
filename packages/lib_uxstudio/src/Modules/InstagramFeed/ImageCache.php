@@ -3,25 +3,41 @@
 namespace Ux1\UxStudio\Modules\InstagramFeed;
 
 use Joomla\CMS\Uri\Uri;
-use Ux1\UxStudio\Core\Http;
 
 \defined('_JEXEC') or die;
 
 /**
- * Local copies of the post images in images/uxstudio-instagram/ (Instagram CDN links expire and would leak the visitor's
- * IP to Meta). Only real images are kept: the bytes are sniffed, the file name and extension are generated here and never
- * come from the remote side, so nothing executable can land in the folder.
+ * Local copies of the post images (the CDN links of the networks expire and would leak the visitor's IP). Only real
+ * images are kept: the bytes are sniffed, the file name and extension are generated here and never come from the remote
+ * side, so nothing executable can land in the folder.
+ *
+ * The cache lives in media/uxstudio-social/, outside the media library, so no article can come to depend on a file that
+ * a clean-up later removes. Copies made by earlier versions stay in images/uxstudio-instagram/: they are still shown,
+ * but never deleted (an administrator may have used them elsewhere).
+ *
+ * One instance is one download budget, shared by all sources of a synchronisation.
  */
 final class ImageCache
 {
-    public const DIR = 'images/uxstudio-instagram';
+    public const DIR        = 'media/uxstudio-social';
+    public const LEGACY_DIR = 'images/uxstudio-instagram';
 
     /** Longest accepted image in bytes. */
     private const MAX_BYTES = 8388608;
 
+    /** Images downloaded in one synchronisation (the rest is picked up by the next one). */
+    private const MAX_DOWNLOADS = 40;
+
+    /** The cache stops growing here. */
+    private const MAX_TOTAL = 419430400;
+
     private const EXT = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif'];
 
-    public function __construct(private Http $http)
+    private int $left = self::MAX_DOWNLOADS;
+
+    private ?int $total = null;
+
+    public function __construct(private Net $net)
     {
     }
 
@@ -36,28 +52,54 @@ final class ImageCache
         return (bool) preg_match('/^ig-[a-f0-9]{20}\.(jpg|png|webp|gif)$/', $file);
     }
 
-    /** Public URL of a stored copy (site relative to the web root, like Joomla media). */
+    private static function folder(string $file): string
+    {
+        if (!self::isValidName($file)) {
+            return '';
+        }
+        foreach ([self::DIR, self::LEGACY_DIR] as $dir) {
+            if (is_file(JPATH_ROOT . '/' . $dir . '/' . $file)) {
+                return $dir;
+            }
+        }
+
+        return '';
+    }
+
+    /** Public URL of a stored copy, '' when there is none. */
     public static function url(string $file): string
     {
-        return self::isValidName($file) ? Uri::root(true) . '/' . self::DIR . '/' . $file : '';
+        $dir = self::folder($file);
+
+        return $dir === '' ? '' : Uri::root(true) . '/' . $dir . '/' . $file;
     }
 
     public static function exists(string $file): bool
     {
-        return self::isValidName($file) && is_file(self::dir() . '/' . $file);
+        return self::folder($file) !== '';
+    }
+
+    public function exhausted(): bool
+    {
+        return $this->left <= 0;
     }
 
     /**
      * Downloads $url and stores it under a name derived from $key. Returns the file name, '' when the image could not be
-     * fetched or is not an image (the caller keeps using the remote link then).
+     * fetched, is not an image or the budget is used up.
      */
     public function store(string $key, string $url): string
     {
-        if (!preg_match('#^https://#i', $url)) {
+        if ($this->left <= 0 || !preg_match('#^https://#i', $url)) {
             return '';
         }
+        $this->total ??= array_sum(array_map(static fn (string $f): int => (int) @filesize($f), glob(self::dir() . '/ig-*') ?: []));
+        if ($this->total >= self::MAX_TOTAL) {
+            return '';
+        }
+        --$this->left;
         try {
-            $res = $this->http->get($url, ['timeout' => 15, 'max_bytes' => self::MAX_BYTES, 'headers' => ['Accept' => 'image/*']]);
+            $res = $this->net->page($url, ['Accept' => 'image/*'], self::MAX_BYTES);
         } catch (\Throwable $e) {
             return '';
         }
@@ -81,11 +123,12 @@ final class ImageCache
         if (@file_put_contents($dir . '/' . $name, $res['body'], LOCK_EX) === false) {
             return '';
         }
+        $this->total += \strlen($res['body']);
 
         return $name;
     }
 
-    /** Deletes a stored copy and the .webp / .avif siblings an image optimiser may have generated next to it. */
+    /** Deletes a copy of the cache (and the .webp / .avif siblings of an image optimiser). Never anything in images/. */
     public static function remove(string $file): void
     {
         if (!self::isValidName($file)) {
@@ -100,23 +143,18 @@ final class ImageCache
     }
 
     /**
-     * Deletes stored files (and their optimiser siblings) that no post refers to any more.
+     * Deletes files of the cache that nothing refers to any more. Only call it while holding the synchronisation lock.
      *
      * @param string[] $keep
-     * @return int number of removed files
      */
-    public static function prune(array $keep): int
+    public static function prune(array $keep): void
     {
-        $removed = 0;
-        $keep    = array_flip($keep);
+        $keep = array_flip($keep);
         foreach (glob(self::dir() . '/ig-*') ?: [] as $path) {
-            $name = basename($path);
-            $base = (string) preg_replace('/\.(webp|avif)$/', '', $name);
-            if (self::isValidName($base) && !isset($keep[$base]) && @unlink($path)) {
-                ++$removed;
+            $base = (string) preg_replace('/\.(webp|avif)$/', '', basename($path));
+            if (self::isValidName($base) && !isset($keep[$base])) {
+                @unlink($path);
             }
         }
-
-        return $removed;
     }
 }
