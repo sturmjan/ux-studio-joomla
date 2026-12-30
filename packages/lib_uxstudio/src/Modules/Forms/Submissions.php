@@ -13,6 +13,8 @@ use Joomla\Database\ParameterType;
  */
 final class Submissions
 {
+    private const SCALE_KEY = '_scale';
+
     public function __construct(private DatabaseInterface $db)
     {
     }
@@ -20,9 +22,14 @@ final class Submissions
     /**
      * @param array<string,mixed>                  $data  field key => value (string | list of strings)
      * @param array<string,array<int,array<string,mixed>>> $files field key => stored file entries
+     * @param array<string,int>                    $scale field key => maximum of a score field at the time of sending
      */
-    public function insert(int $formId, array $data, array $files, string $ip, string $userAgent, string $pageUrl): int
+    public function insert(int $formId, array $data, array $files, string $ip, string $userAgent, string $pageUrl, array $scale = []): int
     {
+        if ($scale) {
+            // Kept in the data column under a key no field can have (field keys start with a letter).
+            $data[self::SCALE_KEY] = $scale;
+        }
         $db   = $this->db;
         $now  = Factory::getDate()->toSql();
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -242,6 +249,10 @@ final class Submissions
      */
     private static function shape(array $row): array
     {
+        $data  = (array) json_decode((string) $row['data'], true);
+        $scale = (array) ($data[self::SCALE_KEY] ?? []);
+        unset($data[self::SCALE_KEY]);
+
         return [
             'id'          => (int) $row['id'],
             'form_id'     => (int) $row['form_id'],
@@ -252,7 +263,8 @@ final class Submissions
             'user_agent'  => (string) ($row['user_agent'] ?? ''),
             'page_url'    => (string) ($row['page_url'] ?? ''),
             'mail_status' => (string) ($row['mail_status'] ?? ''),
-            'data'        => (array) json_decode((string) $row['data'], true),
+            'data'        => $data,
+            'scale'       => (object) $scale,
             'files'       => $row['files'] ? (array) json_decode((string) $row['files'], true) : [],
         ];
     }

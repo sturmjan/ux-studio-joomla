@@ -47,6 +47,21 @@ final class ScaleFields
     }
 
     /**
+     * Is the range of a slider usable as entered? Empty values stand for the defaults 0, 100 and 1.
+     *
+     * @param array<string,mixed> $in raw field definition
+     */
+    public static function rangeIsValid(array $in): bool
+    {
+        $value = static fn (string $k, float $default): float => is_numeric($in[$k] ?? null) ? (float) $in[$k] : $default;
+        $min   = $value('min', 0.0);
+        $max   = $value('max', 100.0);
+        $step  = $value('step', min(1.0, $max - $min));
+
+        return $max > $min && $step > 0 && $step <= $max - $min && abs($min) <= 1e9 && abs($max) <= 1e9;
+    }
+
+    /**
      * @param array<string,mixed> $field sanitized definition
      * @param string              $value non-empty submitted value
      *
@@ -73,6 +88,27 @@ final class ScaleFields
         $steps = ($number - (float) $field['min']) / (float) $field['step'];
 
         return abs($steps - round($steps)) < 1e-6 ? null : Text::_('UXS_FORMS_ERR_INVALID');
+    }
+
+    /**
+     * Maximum of every answered score field, stored with the response so a later change of the field does not rewrite
+     * what "4" meant.
+     *
+     * @param array<int,array<string,mixed>> $fields
+     * @param array<string,mixed>            $values field key => submitted value
+     *
+     * @return array<string,int>
+     */
+    public static function maxima(array $fields, array $values): array
+    {
+        $out = [];
+        foreach ($fields as $f) {
+            if (\in_array($f['type'], self::SCORE_TYPES, true) && ($values[$f['key']] ?? '') !== '') {
+                $out[$f['key']] = (int) $f['max'];
+            }
+        }
+
+        return $out;
     }
 
     /** "4 / 5" for rating and NPS answers, the value as it is otherwise. */

@@ -19,6 +19,15 @@ final class Loader
     }
 
     /** @param int $menuId also read the SEO row of this menu item (object values beat it) */
+    /** The author typed into the metadata of an article, or an empty string. */
+    public function typedAuthor(int $id): string
+    {
+        $db = $this->db;
+        $q  = $db->createQuery()->select($db->quoteName('metadata'))->from($db->quoteName('#__content'))->where($db->quoteName('id') . ' = ' . $id);
+
+        return trim((string) (new Registry((string) $db->setQuery($q)->loadResult()))->get('author', ''));
+    }
+
     public function article(int $id, int $menuId = 0): ?Page
     {
         $db = $this->db;

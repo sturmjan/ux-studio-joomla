@@ -3,6 +3,7 @@
 namespace Ux1\UxStudio\Modules\Forms;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Log\Log;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
 use Joomla\CMS\User\User;
@@ -11,7 +12,8 @@ use Joomla\CMS\User\User;
 
 /**
  * Per-form statistics: views, started and submitted forms per day. Only daily totals are stored
- * (form, day, metric) => count: no cookies, no IP address, no user agent and no field value reaches the table.
+ * (form, day, metric) => count: no cookies, no IP address, no user agent and no field value reaches the table
+ * (the rate limit of the public route keeps its own temporary keyed hash of the address, see Core\RateLimiter).
  * `view` and `start` come from the public beacon of the form script (so page caching does not matter), `submit` is
  * counted by the server. Bots and signed-in users who may edit content are left out.
  */
@@ -44,6 +46,18 @@ final class Stats
         $ua = (string) Factory::getApplication()->getInput()->server->get('HTTP_USER_AGENT', '', 'string');
 
         return !self::isBot($ua) && !($user && !$user->guest && $user->authorise('core.edit', 'com_content'));
+    }
+
+    /** Counts a visitor's event. A failure is only logged: statistics never break the request around them. */
+    public static function record(DatabaseInterface $db, int $formId, string $metric, ?User $user): void
+    {
+        try {
+            if (self::shouldCount($user)) {
+                (new self($db))->increment($formId, $metric);
+            }
+        } catch (\Throwable $e) {
+            Log::add('Forms: cannot count "' . $metric . '": ' . $e->getMessage(), Log::WARNING, 'uxstudio');
+        }
     }
 
     /** Atomic +1 of one daily counter (UTC days). */

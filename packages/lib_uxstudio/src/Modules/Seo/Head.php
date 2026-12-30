@@ -24,10 +24,15 @@ final class Head
     public function apply(HtmlDocument $doc, CMSWebApplicationInterface $app): void
     {
         $input = $app->getInput();
+        // Joomla's own author meta tag appears on every article view: also with tmpl=component and when a single
+        // article is the home page, so it is handled by the request, not by the page type.
+        $articleId = $input->getCmd('option') === 'com_content' && $input->getCmd('view') === 'article' ? $input->getInt('id') : 0;
         if ($input->getCmd('tmpl') === 'component') {
+            $this->author($doc, $articleId, null);
             return;
         }
         $page = $this->detect($app);
+        $this->author($doc, $articleId, $page);
         if ($page === null) {
             return;
         }
@@ -54,17 +59,28 @@ final class Head
             $doc->setMetaData('robots', $resolver->robotsString());
         }
         $this->canonical($doc, $page, $resolver);
-        if ($page->kind === 'article') {
-            // Replaces what com_content sets from its "Show Author Meta Tag" option; an empty value is not printed.
-            $author = $this->config->authorPublic() ? $page->author : '';
-            $doc->setMetaData('author', $page->typedAuthor !== '' ? $page->typedAuthor : $author);
-        }
-
         if ($this->config->on('social_enabled', true)) {
             $this->social($doc, $page, $resolver);
         }
         if ($this->config->on('schema_enabled', true) && $resolver->robots()['index']) {
             (new Schema($this->config))->add($doc, $app, $page, $resolver);
+        }
+    }
+
+    /**
+     * Replaces what com_content sets from its "Show Author Meta Tag" option. An author typed into the article's
+     * metadata always stays; an empty value is not printed.
+     */
+    private function author(HtmlDocument $doc, int $articleId, ?Page $page): void
+    {
+        if ($articleId <= 0) {
+            return;
+        }
+        $public = $this->config->authorPublic();
+        if ($page !== null && $page->kind === 'article') {
+            $doc->setMetaData('author', $page->typedAuthor !== '' ? $page->typedAuthor : ($public ? $page->author : ''));
+        } elseif (!$public) {
+            $doc->setMetaData('author', (new Loader($this->db))->typedAuthor($articleId));
         }
     }
 

@@ -188,9 +188,7 @@ final class Module extends BaseModule
         if ($form === null || $form['status'] !== 'published' || !\in_array($event, Stats::BEACON_EVENTS, true)) {
             throw new ApiException(Text::_('UXS_FORMS_ERR_NO_FORM'), 404, 'form_not_found');
         }
-        if (Stats::shouldCount($r->user())) {
-            (new Stats($db))->increment($form['id'], $event);
-        }
+        Stats::record($db, $form['id'], $event, $r->user());
 
         return ['counted' => true];
     }
@@ -374,6 +372,11 @@ final class Module extends BaseModule
     private function assertValid(array $rawFields, array $fields, array $settings): void
     {
         foreach ($rawFields as $raw) {
+            // The slider sanitizer replaces a broken range with a working one, so it is checked on what was sent.
+            if (\is_array($raw) && ($raw['type'] ?? '') === 'slider' && !ScaleFields::rangeIsValid($raw)) {
+                $name = Fields::text($raw['label'] ?? '', 200) ?: (string) ($raw['key'] ?? '');
+                throw new ApiException(Text::sprintf('UXS_FORMS_ERR_FIELD_RANGE', $name), 422, 'invalid_range');
+            }
             $key = \is_array($raw) ? (string) ($raw['key'] ?? '') : '';
             if ($key !== '' && !preg_match('/^[a-z]([a-z0-9_]{0,38}[a-z0-9])?$/', $key)) {
                 throw new ApiException(Text::sprintf('UXS_FORMS_ERR_FIELD_KEY', $key), 422, 'invalid_key');

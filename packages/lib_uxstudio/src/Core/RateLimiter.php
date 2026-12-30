@@ -2,6 +2,7 @@
 
 namespace Ux1\UxStudio\Core;
 
+use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
 
@@ -27,7 +28,7 @@ final class RateLimiter
     }
 
     /** IPv6 visitors get a whole /64 for themselves, so rotating addresses inside it does not multiply the limit. */
-    private static function clientBucket(string $ip): string
+    public static function clientBucket(string $ip): string
     {
         $bin = str_contains($ip, ':') ? @inet_pton($ip) : false;
         if ($bin === false || \strlen($bin) !== 16 || str_starts_with($bin, hex2bin('00000000000000000000ffff'))) {
@@ -45,12 +46,14 @@ final class RateLimiter
     public function hit(string $bucket, int $limit, int $windowSeconds): int
     {
         $db     = $this->db;
-        $key    = sha1($bucket);
+        // Buckets often contain an IP address: the keyed hash cannot be turned back into it without the site secret
+        // (cut to the 40 characters of the column).
+        $key    = substr(hash_hmac('sha256', $bucket, (string) Factory::getApplication()->get('secret', '')), 0, 40);
         $now    = time();
         $window = max(1, $windowSeconds);
         $cutoff = $now - $window;
 
-        // All interpolated values are a sha1 hex string (quoted) or integers computed here.
+        // All interpolated values are a hex string (quoted) or integers computed here.
         // Left-to-right evaluation: "hits" sees the OLD window_start, then window_start is moved.
         $db->setQuery(
             'INSERT INTO ' . $db->quoteName('#__uxstudio_ratelimit') . ' (' . $db->quoteName('bucket') . ', ' . $db->quoteName('hits') . ', ' . $db->quoteName('window_start') . ') '

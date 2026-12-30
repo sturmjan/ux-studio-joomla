@@ -13,7 +13,7 @@
 	"Allow up to 5 files": "Povolit až 5 souborů",
 	"Allowed file types": "Povolené typy souborů",
 	"Always on: a hidden field that only bots fill in.": "Vždy zapnuto: skryté pole, které vyplňují jen roboti.",
-	"Anonymous daily totals only: no cookies and no IP addresses. Bots and signed-in editors are not counted.": "Jen anonymní denní součty: žádné cookies ani IP adresy. Roboti a přihlášení editoři se nepočítají.",
+	"Anonymous daily totals only: no cookies, and no IP address is kept with the statistics. The request limit holds a keyed hash of the address temporarily. Bots and signed-in editors are not counted.": "Jen anonymní denní součty: žádné cookies a u statistik se neukládá žádná IP adresa. Omezení počtu požadavků si dočasně drží klíčovaný otisk adresy. Roboti a přihlášení editoři se nepočítají.",
 	"Apply": "Použít",
 	"Archive": "Archiv",
 	"At most 5 MB per file.": "Nejvýše 5 MB na soubor.",

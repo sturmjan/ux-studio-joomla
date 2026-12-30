@@ -97,6 +97,8 @@ export type Submission = {
 	page_url: string;
 	mail_status: string;
 	data: Record< string, string | string[] >;
+	/** Maximum of a rating / NPS answer at the time it was sent. */
+	scale: Record< string, number >;
 	files: Record< string, StoredFile[] >;
 };
 

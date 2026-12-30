@@ -86,8 +86,9 @@ Postup práce: každou oblast staví Sonnet agent, kontroluje Opus (bezpečnost,
 - [x] Formuláře: obě chyby z WP 0.40.0 - jedna příloha projde (J5); poškozený skript tu nemá obdobu, pro jistotu `method="post"`
 - [x] Formuláře na J6: `node tests/e2e/forms-parity.mjs j6` bez chyby
 - [x] SEO přepínač na J6 v obou polohách
-- [ ] Ověřit, že autor ručně zapsaný v metadatech článku zůstává
+- [x] Autor ručně zapsaný v metadatech článku zůstává (J5 i J6, i s tmpl=component a na domovské stránce s jedním článkem)
+- [x] Opravy z nezávislé recenze: statistiky nesmí shodit odeslání, meta author na tmpl=component a domovské stránce, HMAC klíče rate limitu a IPv6 /64, neplatný rozsah posuvníku se odmítne, maximum hodnocení se drží u odpovědi, popisky dnů bez času
+- [x] `tests/e2e/forms.mjs j5` bez chyby
 - [ ] Uzavření a statistiky se zapnutou page cache Joomly
 - [ ] Současné odeslání na formulář s limitem (zámek) pod souběhem
 - [ ] `npm run typecheck`: 3 starší chyby v `admin-app/src/app/App.tsx`
-- [ ] `tests/e2e/forms.mjs`: vložení shortcodu přes TinyMCE v testu nefunguje (článek se uloží bez něj)

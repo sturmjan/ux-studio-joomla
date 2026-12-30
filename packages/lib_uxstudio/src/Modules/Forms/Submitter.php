@@ -168,7 +168,7 @@ final class Submitter
                 $pageUrl      = $r->string('page_url');
                 $pageUrl      = preg_match('#^https?://[^\s"<>]+$#i', $pageUrl) ? $pageUrl : '';
                 $ua           = (string) Factory::getApplication()->getInput()->server->get('HTTP_USER_AGENT', '', 'string');
-                $submissionId = $repo->insert($formId, $clean, $stored, $ip, $ua, $pageUrl);
+                $submissionId = $repo->insert($formId, $clean, $stored, $ip, $ua, $pageUrl, ScaleFields::maxima($form['fields'], $clean));
             }
         } finally {
             $availability->release($lock);
@@ -205,9 +205,9 @@ final class Submitter
             FileStore::deleteAll($stored);
         }
 
-        if (Stats::shouldCount($r->user())) {
-            (new Stats($ctx->db()))->increment($formId, 'submit');
-        }
+        // The response is already stored: a statistics failure (table not migrated yet) must not turn it into an error
+        // the visitor would answer by sending the form again.
+        Stats::record($ctx->db(), $formId, 'submit', $r->user());
 
         $redirect = (string) $s['redirect_url'];
         if ($redirect !== '' && str_starts_with($redirect, '/')) {

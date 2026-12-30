@@ -36,7 +36,8 @@ frontendový Joomla modul `packages/mod_uxstudio_form/`, assety `packages/lib_ux
   proto vyžaduje archiv) a vlastní text. Hlídá se při vykreslení i při odeslání, u limitu pod databázovým zámkem.
   Se zapnutou page cache Joomly může stránka ukazovat starý stav do vypršení cache; odeslání server odmítne i tak.
 - **Statistiky** (záložka u uloženého formuláře): zobrazení, začal vyplňovat, odesláno po dnech (7/30/90/365). Jen denní součty
-  v `#__uxstudio_forms_stats` (migrace 2), bez cookies a IP, drží se 400 dní. Boti a přihlášení uživatelé s právem upravovat obsah
+  v `#__uxstudio_forms_stats` (migrace 2), bez cookies a IP, drží se 400 dní. Rate limit (Core\RateLimiter) si vedle toho dočasně drží
+  HMAC-SHA256 otisk klíče s IP (tajemství webu, IPv6 po /64); řádky starší než den se průběžně mažou. Boti a přihlášení uživatelé s právem upravovat obsah
   se nepočítají (přihlášení jen do administrace se na webu nepozná). Trychtýř po krocích není, edice nemá vícekrokové formuláře.
 
 ## Vložení na web

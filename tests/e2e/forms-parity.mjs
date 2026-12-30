@@ -112,12 +112,43 @@ try {
 
 	// Server side validation of the scale fields.
 	const f = jadmin(site, 'GET', `forms/form/${formId}`).form;
+	// A slider range that cannot work is refused, not silently replaced.
+	for (const patch of [{ min: 10, max: 5 }, { min: 0, max: 10, step: 0 }, { min: 0, max: 10, step: 20 }]) {
+		const fields = f.fields.map((x) => (x.type === 'slider' ? { ...x, ...patch } : x));
+		execFileSync('node', [`${ROOT}bin/jadmin.mjs`, site.key, 'POST', `forms/form/${formId}`, JSON.stringify({ ...f, fields }), '--expect', '422'], { stdio: 'pipe' });
+		c.ok(true, `slider range ${JSON.stringify(patch)} is refused`);
+	}
+	// The maximum of an old answer stays when the field gets more stars later.
+	const submissionId = Number(sql(site, `SELECT id FROM jos_uxstudio_forms_submissions WHERE form_id=${formId}`));
+	jadmin(site, 'POST', `forms/form/${formId}`, JSON.stringify({ ...f, fields: f.fields.map((x) => (x.type === 'rating' ? { ...x, max: 10 } : x)) }));
+	const old = jadmin(site, 'GET', `forms/submission/${submissionId}`).submission;
+	c.ok(old.scale.rating === 5 && old.data.rating === '4' && !('_scale' in old.data), `old answer keeps its maximum: ${JSON.stringify(old.scale)}`);
+	const archive = await admin.ctx.newPage();
+	await openStudio(archive, site, '#/module?id=forms');
+	await archive.locator('#uxs-root').getByRole('tab', { name: /^(Submissions|Odpovědi)$/ }).click();
+	await archive.locator('#uxs-root .uxs-table tbody tr', { hasText: 'PARITY feedback' }).first().getByRole('button', { name: /^(Open|Otevřít)$/ }).click();
+	const detail = archive.getByRole('dialog');
+	await detail.getByText('4 / 5').waitFor();
+	c.ok((await detail.getByText('4 / 10').count()) === 0, 'detail shows 4 / 5');
+	await archive.close();
 	const save = (patch) => jadmin(site, 'POST', `forms/form/${formId}`, JSON.stringify({ ...f, settings: { ...f.settings, ...patch } }));
 	save({ closing: { opens_on: '', closes_on: '', limit: null, message: '' } });
 	for (const [label, fields] of [['rating 6', { rating: '6' }], ['rating 0', { rating: '0' }], ['NPS 11', { rating: '1', nps: '11' }], ['slider 101', { rating: '1', slider: '101' }], ['slider off step', { rating: '1', slider: '1.5' }], ['rating as list', { rating: ['1'] }]]) {
 		const r = await post(fields);
 		c.ok(r.status === 200 && r.body.data.sent === false, `${label} is rejected`);
 	}
+
+	// Missing statistics table (package updated, migration not run yet): the response is still accepted.
+	sql(site, 'RENAME TABLE jos_uxstudio_forms_stats TO jos_uxstudio_forms_stats_bak');
+	try {
+		const r = await post({ rating: '3' });
+		c.ok(r.status === 200 && r.body.data.sent === true, `submit without the statistics table: ${r.status}`);
+		const hit = await visitor.request.post(new URL(meta.endpoint.replace(/submit/, 'hit'), site.url).href, { data: { id: formId, e: 'view' }, headers: { Origin: 'http://localhost', 'User-Agent': userAgent }, failOnStatusCode: false, timeout: 60000 });
+		c.ok(hit.status() === 200, `hit without the statistics table: ${hit.status()}`);
+	} finally {
+		sql(site, 'RENAME TABLE jos_uxstudio_forms_stats_bak TO jos_uxstudio_forms_stats');
+	}
+	sql(site, `DELETE FROM jos_uxstudio_forms_submissions WHERE form_id=${formId} AND id<>${submissionId}`);
 
 	// Closing by date.
 	save({ closing: { opens_on: '', closes_on: '2020-01-01', limit: null, message: '' } });
@@ -133,6 +164,8 @@ try {
 	c.ok(stats.totals.views >= 1 && stats.totals.starts >= 1 && stats.totals.submissions === 1, `statistics totals ${JSON.stringify(stats.totals)}`);
 	await root.getByRole('tab', { name: /^(Statistics|Statistiky)$/ }).click();
 	await root.locator('.uxs-fb-chart').first().waitFor();
+	const tip = await root.locator('.uxs-fb-chart span[title]').last().getAttribute('title');
+	c.ok(!/\d:\d{2}(?!\d)[^:]*:/.test(tip ?? ''), `day label has no time: ${tip}`);
 	await shot(page, `parity-stats-${site.key}`);
 
 	// A single attached file (the WordPress edition lost such submissions), and addresses in attributes.
