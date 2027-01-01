@@ -34,6 +34,9 @@ try {
 	check('cookie bound to User-Agent', (await get(2, '', { Cookie: cookie, 'User-Agent': UA + ' x' })).status === 503);
 	check('feed passes', (await get(3, 'index.php?format=feed&type=rss')).mark !== 'challenge');
 	check('task request passes', (await get(3, 'index.php?option=com_users&task=x')).mark !== 'challenge');
+	for (const q of ['?type=rss', '?task=x', '?format=raw', '?format=print&tmpl=component']) {
+		check(`appended ${q} is checked`, (await get(3, q)).mark === 'challenge');
+	}
 	check('skip path passes', (await get(3, 'skip-me')).mark !== 'challenge');
 	check('local visitor passes', (await fetch(base, { headers: { 'User-Agent': UA } })).status === 200);
 	check('fake Googlebot is checked', (await get(4, '', { 'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)', 'X-Forwarded-For': '8.8.8.8' })).status === 503);

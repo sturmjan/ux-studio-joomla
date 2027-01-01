@@ -43,12 +43,34 @@ final class WaveGuard
     {
         $path = (string) parse_url($uri, PHP_URL_PATH);
         foreach ($prefixes as $prefix) {
-            if ($prefix !== '' && str_starts_with($path, $prefix)) {
+            // A configured path with "?" is matched together with its query.
+            if ($prefix !== '' && str_starts_with(str_contains($prefix, '?') ? $uri : $path, $prefix)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * Requests read by programs, which cannot run the script: feeds, com_ajax and direct callbacks such as a payment
+     * notification (index.php?option=...&task=...). Appending ?format=, ?type= or ?task= to an ordinary page must not
+     * open a way around the check.
+     *
+     * @param string              $uri    REQUEST_URI.
+     * @param array<string,mixed> $query  Query parameters as sent.
+     * @param string              $format Format after routing.
+     */
+    public static function programRequest(string $uri, array $query, string $format): bool
+    {
+        $option = \is_string($query['option'] ?? null) ? $query['option'] : '';
+        if ($format === 'feed' || $option === 'com_ajax') {
+            return true;
+        }
+        $machine = !empty($query['task']) || !\in_array($query['format'] ?? '', ['', 'html'], true);
+
+        return $machine && !isset($query['view']) && str_starts_with($option, 'com_')
+            && str_ends_with((string) parse_url($uri, PHP_URL_PATH), '/index.php');
     }
 
     /** The interstitial. The token is written reversed so that it cannot be picked up by simply copying the source. */
@@ -64,7 +86,7 @@ final class WaveGuard
             . '<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font:16px/1.5 system-ui,sans-serif;color:#333;background:#fff;text-align:center;padding:24px;box-sizing:border-box}</style></head>'
             . '<body><p id="m">' . $e($wait) . '</p><noscript><p>' . $e($noScript) . '</p></noscript>'
             . '<script nonce="' . $e($nonce) . '">(function(){var v=' . $data . '.split("").reverse().join("");'
-            . 'document.cookie="' . self::COOKIE . '="+v+"' . $flags . '";var n=0;try{n=+sessionStorage.getItem("uxsw")||0;sessionStorage.setItem("uxsw",n+1)}catch(e){}'
+            . 'document.cookie="' . self::COOKIE . '="+v+"' . $flags . '";var n=0;try{var t=Date.now(),a=(sessionStorage.getItem("uxsw")||"").split(",").filter(function(x){return t-x<60000});n=a.length;a.push(t);sessionStorage.setItem("uxsw",a.join(","))}catch(e){}'
             . 'if(document.cookie.indexOf("' . self::COOKIE . '="+v)>-1&&n<3){location.reload()}else{document.getElementById("m").textContent=' . $fail . '}})();</script></body></html>';
     }
 

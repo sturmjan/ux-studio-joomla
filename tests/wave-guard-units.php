@@ -23,4 +23,16 @@ $check('token not readable in source', !str_contains($page, $t) && str_contains(
 $check('text cannot close the script', substr_count($page, '</script>') === 1);
 $check('secure cookie', str_contains($page, '; Secure'));
 $check('skip path', WaveGuard::skippedPath('/platba/navrat?x=1', ['/platba/']) && !WaveGuard::skippedPath('/clanek', ['/platba/', '']));
+$check('skip path with query', WaveGuard::skippedPath('/?cron=1', ['/?cron=']) && !WaveGuard::skippedPath('/?a=1', ['/?cron=']));
+$program = static fn (string $uri, string $format = ''): bool => WaveGuard::programRequest($uri, (static function () use ($uri) {
+    parse_str((string) parse_url($uri, PHP_URL_QUERY), $q);
+
+    return $q;
+})(), $format);
+$check('feed', $program('/novinky?format=feed&type=rss', 'feed'));
+$check('com_ajax', $program('/index.php?option=com_ajax&plugin=x', 'json'));
+$check('payment callback', $program('/web/index.php?option=com_shop&task=notify') && $program('/index.php?option=com_shop&format=raw', 'raw'));
+$check('appended task, format or type opens nothing', !$program('/novinky?task=x') && !$program('/novinky?format=print&tmpl=component', 'print')
+    && !$program('/novinky?format=raw', 'raw') && !$program('/novinky?type=rss') && !$program('/novinky?option=com_x&task=y')
+    && !$program('/index.php?option=com_easyblog&view=latest&task=x'));
 exit($fail ? 1 : 0);

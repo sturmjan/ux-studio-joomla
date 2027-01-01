@@ -85,6 +85,16 @@ final class Detector
         return null;
     }
 
+    /** True only when DNS proves the address belongs to the engine; "no answer" and engines without a check do not count. */
+    public function proven(string $ip, string $botName): bool
+    {
+        if (!isset(Signatures::verifiableRdns()[$botName]) || !$this->verifyReverseDns($ip, $botName)) {
+            return false;
+        }
+
+        return $this->kv === null || $this->kv->get('rdns:' . md5($ip . '|' . $botName)) === '1';
+    }
+
     private function verifyReverseDns(string $ip, string $botName): bool
     {
         $verifiable = Signatures::verifiableRdns();

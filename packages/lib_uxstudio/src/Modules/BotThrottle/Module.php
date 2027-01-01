@@ -269,8 +269,7 @@ final class Module extends BaseModule
         $app    = $this->ctx()->app();
         $input  = $app->getInput();
         // Only ordinary pages: feeds, AJAX, sitemaps and component callbacks (task=...) are read by programs.
-        if (!\in_array($input->getCmd('format', 'html'), ['', 'html'], true) || \in_array((string) $input->getCmd('type'), ['rss', 'atom'], true)
-            || $input->getCmd('option') === 'com_ajax' || (string) $input->getCmd('task') !== ''
+        if (WaveGuard::programRequest($this->url(), $_GET, (string) $input->getCmd('format'))
             || WaveGuard::skippedPath($this->url(), $this->lines('wave_skip_paths'))) {
             return;
         }
@@ -294,15 +293,22 @@ final class Module extends BaseModule
             return;
         }
 
-        // Search engines (checked by reverse DNS) and link previews stay welcome.
-        $bot = (new Detector(['verify_rdns' => true], $this->kv()))->detect($ua, $ip);
-        if ($bot && \in_array($bot['category'], ['search_engines', 'social'], true)) {
+        // A search engine passes only when DNS proves it. Link previews cannot be proven, so together they get a small quota.
+        $detector = new Detector(['verify_rdns' => true], $this->kv());
+        $bot      = $detector->detect($ua, $ip);
+        if ($bot && $bot['category'] === 'search_engines' && $detector->proven($ip, $bot['name'])) {
+            return;
+        }
+        if ($bot && $bot['category'] === 'social' && Guard::limiter()->hit('bt:wave:social', 30, 60) === 0) {
             return;
         }
 
         // A challenged request is cheap: it must not pull the load score down.
         $this->tracked = false;
-        $this->store()->log(['ip_hash' => $hash, 'user_agent' => $ua, 'action' => 'challenge', 'bot_category' => 'wave', 'url' => $this->url(), 'response_status' => 503]);
+        // A wave must not turn into thousands of log rows a minute.
+        if (Guard::limiter()->hit('bt:wave:log', 60, 60) === 0) {
+            $this->store()->log(['ip_hash' => $hash, 'user_agent' => $ua, 'action' => 'challenge', 'bot_category' => 'wave', 'url' => $this->url(), 'response_status' => 503]);
+        }
         $nonce = bin2hex(random_bytes(12));
         WaveGuard::send(
             WaveGuard::page(
