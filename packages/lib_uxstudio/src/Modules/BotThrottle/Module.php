@@ -180,6 +180,8 @@ final class Module extends BaseModule
                 return;
             }
 
+            $this->waveGate($ip, $ua, $hash);
+
             $detectorConfig = [
                 'whitelist_ua' => $this->lines('whitelist_ua'),
                 'whitelist_ip' => $this->lines('whitelist_ip'),
@@ -249,6 +251,117 @@ final class Module extends BaseModule
         } catch (\Throwable $e) {
             // Tables missing / DB trouble: never take the site down because of a throttle.
             Log::add('Bot Throttle skipped: ' . $e->getMessage(), Log::WARNING, 'uxstudio');
+        }
+    }
+
+    /**
+     * Distributed scraper protection (see WaveGuard). Ends the request with the interstitial when a wave is running and
+     * this visitor has neither a pass cookie nor a reason to be exempt.
+     */
+    private function waveGate(string $ip, string $ua, string $hash): void
+    {
+        $s    = $this->s();
+        $mode = (string) ($s['wave_mode'] ?? 'off');
+        if ($mode !== 'auto' && $mode !== 'always') {
+            return;
+        }
+
+        $app    = $this->ctx()->app();
+        $input  = $app->getInput();
+        // Only ordinary pages: feeds, AJAX, sitemaps and component callbacks (task=...) are read by programs.
+        if (!\in_array($input->getCmd('format', 'html'), ['', 'html'], true) || \in_array((string) $input->getCmd('type'), ['rss', 'atom'], true)
+            || $input->getCmd('option') === 'com_ajax' || (string) $input->getCmd('task') !== ''
+            || WaveGuard::skippedPath($this->url(), $this->lines('wave_skip_paths'))) {
+            return;
+        }
+
+        $secret = (string) $app->get('secret', 'uxs');
+        if (WaveGuard::valid((string) $input->cookie->getString(WaveGuard::COOKIE, ''), $secret, $ua, time())) {
+            return;
+        }
+        // The server asking itself (cache warm-up, cron), local networks and the administrator's allow lists.
+        if (ClientIp::isLocal($ip) || $ip === (string) ($_SERVER['SERVER_ADDR'] ?? '') || $this->isSharedHop($ip)
+            || ($this->lines('whitelist_ip') !== [] && ClientIp::matches($ip, $this->lines('whitelist_ip')))) {
+            return;
+        }
+        foreach ($this->lines('whitelist_ua') as $needle) {
+            if (stripos($ua, $needle) !== false) {
+                return;
+            }
+        }
+
+        if ($mode === 'auto' && !$this->waveRunning($hash)) {
+            return;
+        }
+
+        // Search engines (checked by reverse DNS) and link previews stay welcome.
+        $bot = (new Detector(['verify_rdns' => true], $this->kv()))->detect($ua, $ip);
+        if ($bot && \in_array($bot['category'], ['search_engines', 'social'], true)) {
+            return;
+        }
+
+        // A challenged request is cheap: it must not pull the load score down.
+        $this->tracked = false;
+        $this->store()->log(['ip_hash' => $hash, 'user_agent' => $ua, 'action' => 'challenge', 'bot_category' => 'wave', 'url' => $this->url(), 'response_status' => 503]);
+        $nonce = bin2hex(random_bytes(12));
+        WaveGuard::send(
+            WaveGuard::page(
+                WaveGuard::token($secret, $ua, time()), $input->server->getString('HTTPS', '') !== '' && $input->server->getString('HTTPS') !== 'off', $nonce,
+                substr($app->getLanguage()->getTag(), 0, 2), Text::_('UXS_BOT_THROTTLE_WAVE_WAIT'), Text::_('UXS_BOT_THROTTLE_WAVE_NOSCRIPT'), Text::_('UXS_BOT_THROTTLE_WAVE_NOCOOKIE')
+            ),
+            $nonce
+        );
+        $app->close();
+        exit;
+    }
+
+    /**
+     * Counts this cookie-less visitor and says whether a wave is on. Each address counts once per ten minutes. A wave starts
+     * at "threshold" new addresses per minute, or at half of it when the server is already at RED.
+     */
+    private function waveRunning(string $hash): bool
+    {
+        $running = $this->kv()->get('wave') !== null;
+        $limiter = Guard::limiter();
+        if ($limiter->hit('bt:wave:ip:' . $hash, 1, 600) > 0) {
+            return $running;
+        }
+        $threshold = max(2, (int) ($this->s()['wave_threshold'] ?? 30));
+        $full      = $limiter->hit('bt:wave:new', $threshold - 1, 60) > 0;
+        $half      = $limiter->hit('bt:wave:half', max(1, intdiv($threshold, 2) - 1), 60) > 0;
+        if (!$full && !($half && $this->sampler()->currentTier()['tier'] === LoadSampler::RED)) {
+            return $running;
+        }
+        $this->kv()->set('wave', '1', max(1, (int) ($this->s()['wave_minutes'] ?? 15)) * 60);
+        if (!$running) {
+            $this->notifyWave();
+        }
+
+        return true;
+    }
+
+    private function notifyWave(): void
+    {
+        try {
+            if (empty($this->s()['notify_ban']) || Guard::limiter()->hit('bot-throttle:wave-notify', 1, 3600) > 0) {
+                return;
+            }
+            $app = $this->ctx()->app();
+            $to  = trim((string) ($this->s()['notify_email'] ?? ''));
+            if ($to === '' || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
+                $to = (string) $app->get('mailfrom', '');
+            }
+            if ($to === '') {
+                return;
+            }
+            $mailer = \Ux1\UxStudio\Core\Mail::create();
+            $mailer->addRecipient($to);
+            $mailer->setSubject(Text::sprintf('UXS_BOT_THROTTLE_WAVE_MAIL_SUBJECT', (string) $app->get('sitename', 'Joomla')));
+            $mailer->setBody(Text::_('UXS_BOT_THROTTLE_WAVE_MAIL_BODY'));
+            $mailer->isHtml(false);
+            $mailer->Send();
+        } catch (\Throwable $e) {
+            Log::add('Bot Throttle notification not sent: ' . $e->getMessage(), Log::WARNING, 'uxstudio');
         }
     }
 
@@ -447,6 +560,11 @@ final class Module extends BaseModule
             ['key' => 'retention_days', 'section' => $p . 'SEC_GENERAL', 'type' => 'number', 'label' => $p . 'F_RETENTION', 'default' => 14, 'min' => 1, 'max' => 365],
             ['key' => 'central_report_secret', 'section' => $p . 'SEC_GENERAL', 'type' => 'password', 'label' => $p . 'F_REPORT_SECRET', 'help' => $p . 'F_REPORT_SECRET_HELP'],
         ];
+        $schema[] = ['key' => 'wave_mode', 'section' => $p . 'SEC_WAVE', 'type' => 'select', 'label' => $p . 'F_WAVE_MODE', 'help' => $p . 'F_WAVE_MODE_HELP', 'default' => 'off',
+                     'options' => ['off' => $p . 'WAVE_OFF', 'auto' => $p . 'WAVE_AUTO', 'always' => $p . 'WAVE_ALWAYS']];
+        $schema[] = ['key' => 'wave_threshold', 'section' => $p . 'SEC_WAVE', 'type' => 'number', 'label' => $p . 'F_WAVE_THRESHOLD', 'help' => $p . 'F_WAVE_THRESHOLD_HELP', 'default' => 30, 'min' => 2, 'max' => 100000, 'show_if' => ['key' => 'wave_mode', 'in' => ['auto']]];
+        $schema[] = ['key' => 'wave_minutes', 'section' => $p . 'SEC_WAVE', 'type' => 'number', 'label' => $p . 'F_WAVE_MINUTES', 'default' => 15, 'min' => 1, 'max' => 1440, 'show_if' => ['key' => 'wave_mode', 'in' => ['auto']]];
+        $schema[] = ['key' => 'wave_skip_paths', 'section' => $p . 'SEC_WAVE', 'type' => 'textarea', 'label' => $p . 'F_WAVE_SKIP', 'help' => $p . 'F_WAVE_SKIP_HELP', 'default' => '', 'maxlength' => 2000, 'show_if' => ['key' => 'wave_mode', 'in' => ['auto', 'always']]];
         foreach (Signatures::categories() as $id => $cat) {
             $schema[] = ['key' => 'rule_' . $id, 'section' => $p . 'SEC_BOTS', 'type' => 'select', 'label' => $cat['label'], 'help' => implode(', ', array_column($cat['bots'], 'name')), 'options' => $actions, 'default' => $cat['default_action']];
         }
